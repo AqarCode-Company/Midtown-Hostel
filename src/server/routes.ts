@@ -30,6 +30,7 @@ import {
 } from '../contracts/booking.ts';
 import {
   computeCancellationFeeMinor,
+  isPastDate,
   computeStayQuote,
   enumerateStayNights,
   MAX_STAY_NIGHTS,
@@ -294,6 +295,13 @@ apiRouter.get('/availability', async (req, res) => {
 
     const totalGuests = adults + children;
 
+    if (isPastDate(from)) {
+      res.status(400).json({
+        error: { code: 'DATE_IN_PAST', message: 'Check-in cannot be in the past.' },
+      });
+      return;
+    }
+
     const nights = enumerateStayNights(from, to);
     if (nights.length === 0) {
       res.status(400).json({
@@ -346,6 +354,14 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
     }
 
     const input = parsed.data;
+
+    if (isPastDate(input.checkIn)) {
+      res.status(400).json({
+        error: { code: 'DATE_IN_PAST', message: 'Check-in cannot be in the past.' },
+      });
+      return;
+    }
+
     const nights = enumerateStayNights(input.checkIn, input.checkOut);
     if (nights.length === 0) {
       res.status(400).json({

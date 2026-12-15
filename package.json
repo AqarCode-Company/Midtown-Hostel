@@ -19,7 +19,8 @@
     "test": "tsx scripts/selftest.ts",
     "db:generate": "drizzle-kit generate --config=src/db/drizzle.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:studio": "drizzle-kit studio --config=src/db/drizzle.config.ts"
+    "db:studio": "drizzle-kit studio --config=src/db/drizzle.config.ts",
+    "test:integration": "node scripts/integration-test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.1",

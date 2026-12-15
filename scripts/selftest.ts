@@ -10,6 +10,8 @@ import {
   computeCancellationFeeMinor,
   computeStayQuote,
   enumerateStayNights,
+  isPastDate,
+  todayInCairo,
 } from '../src/domain/booking.ts';
 import {
   buildPaymobHmacPayload,
@@ -138,6 +140,19 @@ check('late cancellation charges the first night', () => {
   });
   assert.equal(result.freeCancellation, false);
   assert.equal(result.feeMinor, 100000);
+});
+
+console.log('domain/dates');
+check('today in Cairo is a YYYY-MM-DD string', () => {
+  const today = todayInCairo(new Date('2026-12-15T22:30:00Z'));
+  assert.match(today, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(today, '2026-12-16'); // 22:30 UTC is already the next day in Cairo
+});
+check('yesterday in Cairo counts as past', () => {
+  const now = new Date('2026-12-15T10:00:00Z');
+  assert.equal(isPastDate('2026-12-14', now), true);
+  assert.equal(isPastDate('2026-12-15', now), false);
+  assert.equal(isPastDate('2026-12-16', now), false);
 });
 
 console.log('domain/paymob');

@@ -53,6 +53,27 @@ export function enumerateStayNights(checkIn: string, checkOut: string): string[]
  * Egypt reintroduced daylight saving in 2023 (UTC+3 late April to late October),
  * so the offset cannot be hardcoded to +02:00.
  */
+/**
+ * Today's calendar date in Africa/Cairo, as YYYY-MM-DD.
+ *
+ * The property sells nights in Cairo, so "today" has to be Cairo's today even
+ * when the server runs in UTC: at 23:30 UTC it is already tomorrow in Cairo, and
+ * a booking for that date must not be rejected as being in the past.
+ */
+export function todayInCairo(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+/** True when the date is before today in Cairo. ISO dates compare lexically. */
+export function isPastDate(date: string, now: Date = new Date()): boolean {
+  return date < todayInCairo(now);
+}
+
 export function cairoWallClockToUtcMs(date: string, time: string): number {
   const [hours, minutes] = time.split(':').map((part) => Number(part));
   if (Number.isNaN(hours) || Number.isNaN(minutes)) return Number.NaN;
