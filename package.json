@@ -58,5 +58,8 @@
     "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "jwks-rsa": "3.2.0"
   }
 }
