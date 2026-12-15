@@ -23,46 +23,46 @@ The application is built with React 19, TypeScript, Vite 8, Tailwind CSS 4, Expr
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) and Node.js 22 or newer
-- PostgreSQL, with the application schema provisioned
-- Firebase project configuration for staff sign-in and server-side token verification
+- Node.js 22 or newer (Bun works too)
+- PostgreSQL 14 or newer
+- A Firebase project for staff sign-in and server-side token verification
 
 ### Run locally
 
 ```bash
-bun install
-cp .env.example .env
+bun install                     # or: npm install
+cp .env.example .env            # then fill in the database values
+bun run db:migrate              # creates all tables from src/db/schema.ts
+bun run dev                     # Express + Vite on http://localhost:3000
 ```
 
-Fill in the required values in `.env` (see [Configuration](#configuration)), then start the combined Express and Vite development server:
+`bun run db:migrate` applies the SQL in `drizzle/`. To create a new migration after changing `src/db/schema.ts`, run `bun run db:generate` and commit the generated files with the schema change.
 
-```bash
-bun run dev
-```
+The first request seeds canonical room types, the eight physical rooms, and the Appendix B settings. Demo reservations are seeded outside production only (`SEED_DEMO_DATA`).
 
 Open `http://localhost:3000`. The app serves its API from the same origin under `/api/v1`.
 
-> **Database note:** The application does not currently include a checked-in migration command. `ensureSeeded()` adds canonical starter records to an already-provisioned schema; it does not create tables. Prepare the PostgreSQL schema before calling the API.
-
 ## Configuration
 
-Copy `.env.example` to `.env` and configure the values your environment needs.
+Copy `.env.example` to `.env` and configure the values your environment needs. `.env.example` documents every variable the code reads.
 
 | Variable | Required for | Notes |
 | --- | --- | --- |
-| `SQL_HOST` | API and database access | PostgreSQL host |
-| `SQL_USER` | API and database access | Runtime database user |
-| `SQL_PASSWORD` | API and database access | Runtime database password |
-| `SQL_DB_NAME` | API and database access | PostgreSQL database name |
-| `VITE_GOOGLE_MAPS_API_KEY` | Google Maps UI | Browser key; restrict it to the deployed origins and required Maps APIs |
-| `SQL_ADMIN_USER` | Drizzle Kit configuration | Administrative/migration account; not used by the app’s request pool |
-| `SQL_ADMIN_PASSWORD` | Drizzle Kit configuration | Administrative/migration password |
+| `DATABASE_URL` **or** `SQL_HOST` + `SQL_USER` + `SQL_PASSWORD` + `SQL_DB_NAME` | API and migrations | Managed hosts usually inject `DATABASE_URL` |
+| `SQL_PORT` | API and migrations | Optional, defaults to `5432` |
+| `SQL_SSL` | API and migrations | `true` for TLS-only managed PostgreSQL |
+| `VITE_GOOGLE_MAPS_API_KEY` | Google Maps UI | Browser key; restrict it to the deployed origins and the Maps JavaScript + Places APIs |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` | Staff API authentication | Server-side Admin credential. Never commit it. Application Default Credentials work on Cloud Run / GCE |
+| `INITIAL_OWNER_EMAIL` | Staff bootstrap | The first account with this address becomes `OWNER` while the staff table is empty |
+| `STAFF_ALLOWED_EMAILS` | Staff access | Comma-separated allowlist; listed addresses are provisioned as `RECEPTION` |
+| `PAYMOB_HMAC_SECRET` | Online card payments | Without it the payment callback refuses every request (503) |
 | `PORT` | Custom server port | Defaults to `3000` |
-| Firebase Application Default Credentials | Staff API authentication | Provide through the hosting platform’s identity mechanism; do not commit service-account credentials |
 
-`firebase-applet-config.json` contains the Firebase **client** configuration used by the browser. Verify that it points at the correct Firebase project. Do not treat client configuration as a substitute for server-side Firebase Admin credentials.
+`firebase-client-config.json` contains the Firebase **client** configuration used by the browser. It is public by design; it is not a substitute for the server-side Admin credential.
 
-The sample also includes Gemini, payment, SMTP, WhatsApp, and app URL placeholders. They are not currently wired to a live provider flow in this repository. In particular, the booking confirmation code is a sandbox adapter, not a production payment integration. Review [Operations and deployment](docs/OPERATIONS.md) before exposing this app to real guests.
+Build-time vs runtime: only `VITE_GOOGLE_MAPS_API_KEY` is build-time. Vite inlines it into the browser bundle, so it must be present when `bun run build` runs and changing it requires a rebuild. Every other variable is read by the server at runtime and can be changed without rebuilding.
+
+WhatsApp and SMTP variables exist in `.env.example` but no code reads them yet. Review [Operations and deployment](docs/OPERATIONS.md) before exposing this app to real guests.
 
 ## Common commands
 
@@ -70,17 +70,57 @@ The sample also includes Gemini, payment, SMTP, WhatsApp, and app URL placeholde
 | --- | --- |
 | `bun run dev` | Start Express with Vite middleware for local development |
 | `bun run build` | Build the browser app into `dist/` |
-| `NODE_ENV=production bun run start` | Serve the built app and API from Express |
-| `bun run lint` | Run the TypeScript compiler without emitting files |
+| `bun run start:prod` | Serve the built app and API from Express (`NODE_ENV=production` included) |
+| `bun run lint` | TypeScript check (`tsc --noEmit`) |
+| `bun run test` | Self-test for booking rules, Cairo time handling and Paymob signature verification |
+| `bun run db:generate` | Generate a new SQL migration from `src/db/schema.ts` |
+| `bun run db:migrate` | Apply pending migrations to the configured database |
 | `bun run preview` | Preview the static Vite build only; it does not run the Express API |
 
-There is no automated test script configured yet.
+## Deploy
+
+The app is one long-lived Node process: Express serves the API under `/api/v1` and, with `NODE_ENV=production`, the built client in `dist/`. The database is external PostgreSQL (Neon works as-is), so the host does not need to provide one.
+
+### Render
+
+Render runs the process as it is, with no code changes.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm install && npm run build` |
+| Start command | `npm run start:prod` |
+| Health check path | `/api/v1/health` |
+| Pre-deploy command | `npm run db:migrate` (runs the migrations before each deploy) |
+
+Set the runtime variables from the table above in the service environment, plus `NODE_ENV=production`, `SEED_DEMO_DATA=false`, and the Firebase Admin credential. Free instances spin down after 15 minutes without traffic and take about a minute to wake, which is a poor first impression for a booking site; a paid instance avoids that.
+
+### Vercel
+
+Vercel serves `dist/` from its CDN and runs the API as a serverless function. `src/server/app.ts` exports `createApp()`, `api/index.ts` hands that app to Vercel, and `vercel.json` rewrites `/api/(.*)` to the function and everything else to `index.html`. `server.ts` keeps its behaviour: it still owns the long-lived process for Render.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` (from `vercel.json`) |
+| Output directory | `dist` (from `vercel.json`) |
+| Install command | `npm install` |
+| Health check path | `/api/v1/health` |
+
+Set the same runtime variables in the project environment, plus `NODE_ENV=production` and `VITE_GOOGLE_MAPS_API_KEY` (build-time, so set it before the first build and redeploy after changing it).
+
+Two things behave differently on serverless: the rate limiters use express-rate-limit's in-memory store, so each function instance counts separately instead of one global counter, and the PostgreSQL pool is per instance (`max: 10`), so point `DATABASE_URL` at the Neon `-pooler` host. Neither breaks the app; both make abuse limits and connection counts approximate rather than exact.
+
+### First deploy checklist
+
+1. Point `DATABASE_URL` at the production database and run the migrations once.
+2. Set every runtime variable; leave `SEED_DEMO_DATA` unset or `false` so demo guests never reach the live database.
+3. Confirm `/api/v1/health` answers 200 and `/location` renders the map.
+4. Restrict the Google Maps browser key to the deployed origin before sharing the link.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — application layers, routes, persistence, authentication, and seed behavior
-- [API reference](docs/API.md) — endpoint inventory, access rules, and current payment limitations
-- [Operations and deployment](docs/OPERATIONS.md) — environment setup, build/start behavior, database preparation, and launch checklist
+- [API reference](docs/API.md) — endpoint inventory, access rules, and payment verification
+- [Operations and deployment](docs/OPERATIONS.md) — environment setup, migrations, build/start behavior, and launch checklist
 
 ## Project structure
 
@@ -91,14 +131,16 @@ src/
 ├── context/          Locale, theme, and client-side navigation state
 ├── contracts/        Zod request validation schemas
 ├── db/               Drizzle schema, PostgreSQL pool, and seed routine
-├── domain/           Booking and quote calculations
+├── domain/           Booking, quote and payment-signature logic (pure functions)
 ├── features/
 │   ├── public/       Guest-facing website and booking flow
 │   ├── guest-app/    Guest companion
 │   └── dashboard/    Staff operations interface
 ├── lib/              Firebase clients and shared utilities
-├── middleware/       Firebase token verification and staff roles
+├── middleware/       Firebase token verification, staff allowlist, and roles
 └── server/           Express API routes
+drizzle/              Generated SQL migrations (commit these)
+scripts/              Migration runner and self-test
 ```
 
 ## Project facts

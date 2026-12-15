@@ -37,10 +37,12 @@ The public-facing content is largely sourced from `src/content/canonical.ts` and
 - `src/contracts/booking.ts` defines Zod validation for request payloads.
 - `src/domain/booking.ts` contains stay-night, quote, and cancellation-fee calculations.
 - `src/db/schema.ts` defines the PostgreSQL data model through Drizzle.
-- `src/db/index.ts` creates a PostgreSQL pool from `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, and `SQL_DB_NAME`.
-- `src/db/seed.ts` lazily inserts canonical room, settings, demo stay, and operations data when the corresponding tables are empty.
+- `src/db/index.ts` creates a PostgreSQL pool from `DATABASE_URL` or `SQL_HOST`/`SQL_PORT`/`SQL_USER`/`SQL_PASSWORD`/`SQL_DB_NAME`, and reports missing configuration instead of silently connecting to `localhost:5432`.
+- `src/db/seed.ts` lazily inserts canonical rooms, settings, and (outside production) demo operations data when the corresponding tables are empty.
+- `src/domain/paymob.ts` contains the pure Paymob HMAC payload builder and signature verifier.
+- `drizzle/` holds the generated SQL migrations; `scripts/migrate.ts` applies them through Drizzle's migrator over the app's own pool.
 
-The schema module is not itself a migration. No migration files or database setup command are currently checked in. Provision the schema separately before using database-backed API routes.
+`src/db/schema.ts` defines 11 tables. Changing it requires `bun run db:generate` (writes a new SQL file into `drizzle/`) and `bun run db:migrate` against each database.
 
 ## Authentication and roles
 
@@ -48,17 +50,21 @@ Staff sign-in uses Firebase Authentication in the browser. `authFetch()` adds th
 
 The role names are `OWNER`, `MANAGER`, `RECEPTION`, `HOUSEKEEPING`, and `CONTENT`. Dashboard read access requires a valid token. Mutations apply route-specific role checks; the exact endpoint/role matrix is in the [API reference](API.md).
 
-Current role bootstrap behavior is implemented in `src/middleware/auth.ts`: a new user receives `OWNER` when the account matches the configured initial-owner email or when no staff users exist; otherwise the new user receives `RECEPTION`. Existing users keep their stored role.
+Staff admission is implemented in `src/middleware/auth.ts`. A verified Firebase identity is mapped to a staff row only when the UID already exists in `users`, when the address is `INITIAL_OWNER_EMAIL` and no staff exist yet (bootstrap `OWNER`), or when the address is listed in `STAFF_ALLOWED_EMAILS` (provisioned as `RECEPTION`). Any other valid Firebase account gets `403 NOT_STAFF`: holding a Google account is not staff membership. Existing staff keep their stored role.
 
 ## PWA and external services
 
 Vite PWA integration generates the manifest and service worker. The runtime cache includes selected read endpoints (`rooms`, `content`, and guest stay data) as declared in `vite.config.ts`; dynamic API routes still depend on the server and database when online.
 
-Google Maps uses the browser variable `VITE_GOOGLE_MAPS_API_KEY`. Firebase browser configuration is read from `firebase-applet-config.json`; server-side token verification uses Firebase Admin / Application Default Credentials.
+Google Maps uses the browser variable `VITE_GOOGLE_MAPS_API_KEY`. Firebase browser configuration is read from `firebase-client-config.json`; server-side token verification uses Firebase Admin / Application Default Credentials.
+
+## Payment path
+
+Card payments are verified, not asserted. `POST /payments/webhook/paymob` recomputes Paymob's HMAC-SHA512 over the documented field order and compares it in constant time, then reconciles the paid amount against the booking before confirming it. `POST /reservations/:code/confirm` never invents a payment: a `PAYMOB` confirmation requires a verified `PAID` event for that reservation, while pay-at-property confirms the stay and leaves `paymentStatus` at `UNPAID`. With no `PAYMOB_HMAC_SECRET` configured the callback refuses every request (503) rather than trusting the body.
 
 ## Important current limitations
 
-- Reservation confirmation records a local sandbox payment event. No live payment provider authorization is performed by that flow.
-- The payment webhook endpoint currently trusts request-supplied values and does not validate a provider signature. Do not expose it as a production payment integration until signature, amount, currency, and reservation-state verification are implemented.
+- Paymob order creation is not implemented: the callback is matched on `order.merchant_order_id`, so orders must be created with the reservation code there before card payment can complete end to end.
 - Guest lookup is based on a booking code and surname and is rate limited; it is not a durable authenticated guest session.
-- Database schema provisioning and automated tests are not part of the current repository scripts.
+- Content Security Policy is disabled in Helmet because the Maps loader needs inline script; tighten it for a production deployment.
+- Images referenced from `src/content/canonical.ts` use `/src/assets/...` URLs that a build plugin copies into `dist/`; they are not hashed or optimised by Vite.

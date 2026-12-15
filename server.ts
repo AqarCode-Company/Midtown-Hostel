@@ -1,32 +1,24 @@
 import 'dotenv/config';
 import express from 'express';
-import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apiRouter } from './src/server/routes.ts';
+import { createApp } from './src/server/app.ts';
+import { missingDatabaseEnv } from './src/db/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Long-lived server: the Express API plus the client bundle from one process.
+ * `src/server/app.ts` owns the API; this file owns the HTTP listener, the Vite
+ * dev middleware and the static serving of `dist/` in production.
+ */
 async function startServer() {
-  const app = express();
-  app.set('trust proxy', 1);
-
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      frameguard: false, // AI Studio preview runs inside an iframe
-    }),
-  );
-
-  app.use(express.json({ limit: '256kb' }));
-  app.use('/api/v1', apiRouter);
-
+  const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
-    const hmrEnabled = process.env.DISABLE_HMR === 'false';
+    const hmrEnabled = process.env.DISABLE_HMR !== 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -95,7 +87,18 @@ export class ErrorOverlay extends HTMLElement {}
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          // Hashed build assets are immutable; the shell must stay revalidated.
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
@@ -103,6 +106,13 @@ export class ErrorOverlay extends HTMLElement {}
 
   const port = Number(process.env.PORT ?? 3000);
   app.listen(port, '0.0.0.0', () => {
+    const missing = missingDatabaseEnv();
+    if (missing.length > 0) {
+      console.warn(
+        `New Midtown server listening on http://0.0.0.0:${port} — API will answer 503 until these are set: ${missing.join(', ')}`,
+      );
+      return;
+    }
     console.log(`New Midtown server listening on http://0.0.0.0:${port}`);
   });
 }

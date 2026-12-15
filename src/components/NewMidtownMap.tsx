@@ -197,7 +197,6 @@ const MapViewportInner: React.FC<MapViewportProps> = ({
           mapTypeControl={false}
           streetViewControl={!compact}
           fullscreenControl={!compact}
-          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
           className="w-full h-full"
         >
           <AdvancedMarker

@@ -2,8 +2,19 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+
+// ESM config: no __dirname. Vite 8 warns about it and drops it in the native loader.
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+// Extra hostnames the dev server may answer for (preview tunnels, LAN testing).
+// Comma-separated in DEV_ALLOWED_HOSTS.
+const devAllowedHosts = (process.env.DEV_ALLOWED_HOSTS ?? 'sb-5wyedelc18br.vercel.run')
+  .split(',')
+  .map((host) => host.trim())
+  .filter(Boolean);
 
 export default defineConfig(() => {
   return {
@@ -78,8 +89,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -89,11 +100,11 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': rootDir,
       },
     },
     server: {
-      allowedHosts: ['sb-5wyedelc18br.vercel.run'],
+      allowedHosts: devAllowedHosts,
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
