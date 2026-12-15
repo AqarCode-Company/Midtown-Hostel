@@ -9,6 +9,7 @@
  * obvious injection and leak probes. It writes rows (a hold, a contact message,
  * a guest request), so point it at staging when you have one.
  */
+const BASE = process.env.QA_BASE || 'https://midtown-hostel-three.vercel.app';
 const out = [];
 const rec = (id, name, pass, detail) => out.push({ id, name, pass, detail: String(detail).slice(0, 220) });
 
@@ -56,7 +57,11 @@ const priced = (avJson.results || []).filter((x) => x.rateConfigured && x.totalM
 rec('B', 'availability returns priced types', priced >= 8, `priced=${priced}`);
 
 // B. holds
-const holdBody = (over = {}) => ({ roomTypeSlug: 'twin-room-with-balcony', checkIn: '2026-12-27', checkOut: '2026-12-29', adults: 2, children: 0, guestName: 'QA', guestLastName: 'Probe', guestPhone: '+201000000001', guestEmail: '', paymentMethod: 'CASH_ON_ARRIVAL', ...over });
+// A random far-future window, so repeat runs never collide with a hold left by the
+// previous run (which would answer 409 ROOM_UNAVAILABLE and look like a failure).
+const windowStart = 40 + Math.floor(Math.random() * 300);
+const day = (n) => new Date(Date.UTC(2027, 0, 1) + n * 86400000).toISOString().slice(0, 10);
+const holdBody = (over = {}) => ({ roomTypeSlug: 'twin-room-with-balcony', checkIn: day(windowStart), checkOut: day(windowStart + 2), adults: 2, children: 0, guestName: 'QA', guestLastName: 'Probe', guestPhone: '+201000000001', guestEmail: '', paymentMethod: 'CASH_ON_ARRIVAL', ...over });
 const idem = 'qa-' + Date.now();
 const h1 = await req('POST', '/api/v1/reservations', { body: holdBody(), headers: { 'Idempotency-Key': idem } });
 let code = null;

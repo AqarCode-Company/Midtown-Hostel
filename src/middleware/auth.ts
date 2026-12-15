@@ -133,8 +133,32 @@ export const requireAuth = async (
     next();
     return;
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired authorization token.' } });
+    // Only a bad token is the caller's fault. Anything else (the Admin SDK failing to
+    // load, missing or unreadable credentials, a JWKS fetch failure) is our fault and
+    // must not be reported as "invalid token": that sends whoever is debugging after
+    // the wrong cause. A module-level failure here once made every staff request look
+    // like a wrong token for hours.
+    const code = (error as { code?: string }).code;
+    const tokenProblems = new Set([
+      'auth/argument-error',
+      'auth/invalid-id-token',
+      'auth/id-token-expired',
+      'auth/id-token-revoked',
+      'auth/invalid-signature',
+      'auth/user-not-found',
+    ]);
+    if (typeof code === 'string' && tokenProblems.has(code)) {
+      console.warn('[auth] Rejected an invalid Firebase ID token:', code);
+      res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid or expired authorization token.' } });
+      return;
+    }
+    console.error('[auth] Firebase token verification is unavailable:', error);
+    res.status(503).json({
+      error: {
+        code: 'AUTH_UNAVAILABLE',
+        message: 'Sign-in verification is temporarily unavailable. Please try again shortly.',
+      },
+    });
     return;
   }
 };
