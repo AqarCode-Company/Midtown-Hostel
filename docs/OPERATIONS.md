@@ -40,12 +40,12 @@ The server defaults to port `3000`; set `PORT` to override it. API calls are sam
 
 ```bash
 bun run build
-NODE_ENV=production bun run start
+bun run start:prod          # NODE_ENV=production tsx server.ts
 ```
 
 The build creates the static client in `dist/`. With `NODE_ENV=production`, `server.ts` serves those files through Express (hashed assets are cached immutably, `index.html` and `sw.js` are revalidated) while continuing to mount the API. `bun run preview` runs Vite's static preview server only; it is not a substitute for the Express production server when API functionality is required.
 
-`bun run lint` runs `tsc --noEmit`. `bun run test` runs the dependency-free self-test (`scripts/selftest.ts`) covering stay nights, quoting, Cairo time handling, cancellation fees, and Paymob signature verification.
+`start:prod` runs the TypeScript entry point through `tsx`, which is a runtime dependency for that reason; a production install that skips dev dependencies still starts. `bun run lint` runs `tsc --noEmit`. `bun run test` runs the dependency-free self-test (`scripts/selftest.ts`) covering stay nights, quoting, Cairo time handling, cancellation fees, and Paymob signature verification.
 
 ## Database
 

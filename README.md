@@ -60,6 +60,8 @@ Copy `.env.example` to `.env` and configure the values your environment needs. `
 
 `firebase-applet-config.json` contains the Firebase **client** configuration used by the browser. It is public by design; it is not a substitute for the server-side Admin credential.
 
+Build-time vs runtime: only `VITE_GOOGLE_MAPS_API_KEY` is build-time. Vite inlines it into the browser bundle, so it must be present when `bun run build` runs and changing it requires a rebuild. Every other variable is read by the server at runtime and can be changed without rebuilding.
+
 Gemini, WhatsApp, and SMTP variables exist in `.env.example` but no code reads them yet. Review [Operations and deployment](docs/OPERATIONS.md) before exposing this app to real guests.
 
 ## Common commands
@@ -68,12 +70,40 @@ Gemini, WhatsApp, and SMTP variables exist in `.env.example` but no code reads t
 | --- | --- |
 | `bun run dev` | Start Express with Vite middleware for local development |
 | `bun run build` | Build the browser app into `dist/` |
-| `NODE_ENV=production bun run start` | Serve the built app and API from Express |
+| `bun run start:prod` | Serve the built app and API from Express (`NODE_ENV=production` included) |
 | `bun run lint` | TypeScript check (`tsc --noEmit`) |
 | `bun run test` | Self-test for booking rules, Cairo time handling and Paymob signature verification |
 | `bun run db:generate` | Generate a new SQL migration from `src/db/schema.ts` |
 | `bun run db:migrate` | Apply pending migrations to the configured database |
 | `bun run preview` | Preview the static Vite build only; it does not run the Express API |
+
+## Deploy
+
+The app is one long-lived Node process: Express serves the API under `/api/v1` and, with `NODE_ENV=production`, the built client in `dist/`. The database is external PostgreSQL (Neon works as-is), so the host does not need to provide one.
+
+### Render
+
+Render runs the process as it is, with no code changes.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm install && npm run build` |
+| Start command | `npm run start:prod` |
+| Health check path | `/api/health` |
+| Pre-deploy command | `npm run db:migrate` (runs the migrations before each deploy) |
+
+Set the runtime variables from the table above in the service environment, plus `NODE_ENV=production`, `SEED_DEMO_DATA=false`, and the Firebase Admin credential. Free instances spin down after 15 minutes without traffic and take about a minute to wake, which is a poor first impression for a booking site; a paid instance avoids that.
+
+### Vercel
+
+Vercel does not run this app as it stands. `server.ts` builds an Express app and starts listening at import time, and in production it also serves `dist/` and the SPA fallback itself; a Vercel deployment needs the Express app exported from a serverless entry point (`api/index.ts`), the static build served by the CDN, and a `vercel.json` with the API rewrite and the SPA fallback. That is a small refactor of the entry point, not a rewrite, but it has to be done before a Vercel deploy will work.
+
+### First deploy checklist
+
+1. Point `DATABASE_URL` at the production database and run the migrations once.
+2. Set every runtime variable; leave `SEED_DEMO_DATA` unset or `false` so demo guests never reach the live database.
+3. Confirm `/api/health` answers 200 and `/location` renders the map.
+4. Restrict the Google Maps browser key to the deployed origin before sharing the link.
 
 ## Documentation
 
