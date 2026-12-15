@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>New Midtown — Downtown Cairo Guesthouse &amp; Direct Booking</title>
+    <meta
+      name="description"
+      content="Eight quiet rooms four floors above downtown Cairo at 8 Gawad Housny St, Abdeen. Breakfast included, 24h reception, and direct booking."
+    />
+    <meta property="og:title" content="New Midtown — Downtown Cairo Guesthouse" />
+    <meta
+      property="og:description"
+      content="Eight quiet rooms four floors above downtown Cairo at 8 Gawad Housny St, Abdeen. Breakfast included and direct booking."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#11100E" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="New Midtown" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('nm-theme') || 'dark';
+          var d = document.documentElement;
+          var resolved =
+            t === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : t;
+          d.classList.toggle('dark', resolved === 'dark');
+          d.classList.toggle('light', resolved === 'light');
+          var loc = localStorage.getItem('nm-locale');
+          if (loc === 'ar') {
+            d.lang = 'ar';
+            d.dir = 'rtl';
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
