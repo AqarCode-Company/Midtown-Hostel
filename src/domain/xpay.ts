@@ -214,3 +214,31 @@ export async function createXpayCheckoutSession(
     currency: String(session?.['currency'] ?? input.currency).toUpperCase(),
   };
 }
+
+/**
+ * Retrieves a checkout session from XPay. Used by the payment-return endpoint to
+ * prove that the session id in the guest's URL really belongs to the booking it
+ * claims, before any status is returned. The session id is unguessable and was
+ * only ever handed to the browser that paid.
+ */
+export async function retrieveXpayCheckoutSession(
+  sessionId: string,
+  secretKey: string,
+  apiBase = 'https://api.xpay.app',
+): Promise<{ sessionId: string; reservationCode: string; amountMinor: number; currency: string; paymentStatus: string } | null> {
+  const response = await fetch(`${apiBase}/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+    headers: { Authorization: `Bearer ${secretKey}` },
+  });
+  if (!response.ok) return null;
+  const parsed: unknown = await response.json().catch(() => null);
+  const session = asRecord(parsed);
+  if (!session) return null;
+  const metadata = asRecord(session['metadata']);
+  return {
+    sessionId: String(session['id'] ?? '').trim(),
+    reservationCode: String(metadata?.['reservationCode'] ?? '').trim().toUpperCase(),
+    amountMinor: Number(session['amountTotal'] ?? 0),
+    currency: String(session['currency'] ?? '').trim().toUpperCase(),
+    paymentStatus: String(session['paymentStatus'] ?? '').trim().toLowerCase(),
+  };
+}

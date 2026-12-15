@@ -36,7 +36,12 @@ import {
   enumerateStayNights,
   MAX_STAY_NIGHTS,
 } from '../domain/booking.ts';
-import { createXpayCheckoutSession, parseXpayEvent, verifyXpayWebhook } from '../domain/xpay.ts';
+import {
+  createXpayCheckoutSession,
+  parseXpayEvent,
+  retrieveXpayCheckoutSession,
+  verifyXpayWebhook,
+} from '../domain/xpay.ts';
 import { CANONICAL_TOURS } from '../content/canonical.ts';
 import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth.ts';
 
@@ -1082,6 +1087,69 @@ apiRouter.post('/guest-app/requests', guestLookupLimiter, async (req, res) => {
 });
 
 // .ics calendar download for confirmed reservations
+/**
+ * Payment return status.
+ *
+ * The hosted checkout sends the guest back with the booking code and the checkout
+ * session id. The session id is what proves this browser is the one that paid, so
+ * it is required and is checked against XPay before anything is returned: a bare
+ * six-digit booking code must not confirm to a stranger that a booking exists or
+ * whether it is paid. Only the booking status and payment status come back, never
+ * guest details, and a mismatch answers 404 exactly like an unknown booking.
+ */
+apiRouter.get('/reservations/:code/payment-status', guestLookupLimiter, async (req, res) => {
+  try {
+    await ensureSeeded();
+    const code = String(req.params.code ?? '').toUpperCase();
+    const sessionId = typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
+    if (!sessionId || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)) {
+      res.status(400).json({
+        error: { code: 'SESSION_REQUIRED', message: 'A checkout session id is required.' },
+      });
+      return;
+    }
+
+    const secretKey = process.env['XPAY_SECRET_KEY']?.trim();
+    if (!secretKey) {
+      res.status(503).json({
+        error: {
+          code: 'PAYMENTS_NOT_CONFIGURED',
+          message: 'Online payments are not configured on this deployment.',
+        },
+      });
+      return;
+    }
+
+    const session = await retrieveXpayCheckoutSession(
+      sessionId,
+      secretKey,
+      process.env['XPAY_API_BASE']?.trim() || 'https://api.xpay.app',
+    );
+    if (!session || session.reservationCode !== code) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Reservation not found.' } });
+      return;
+    }
+
+    const rows = await db
+      .select({
+        status: reservations.status,
+        paymentStatus: reservations.paymentStatus,
+      })
+      .from(reservations)
+      .where(eq(reservations.code, code))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Reservation not found.' } });
+      return;
+    }
+    res.json({ code, status: row.status, paymentStatus: row.paymentStatus });
+  } catch (error) {
+    console.error('Payment status lookup failed:', error);
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Lookup failed.' } });
+  }
+});
+
 apiRouter.get('/reservations/:code/ics', guestLookupLimiter, async (req, res) => {
   try {
     await ensureSeeded();

@@ -1,0 +1,10 @@
+import 'dotenv/config';
+import pg from 'pg';
+const c = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+await c.connect();
+const q = async (s) => (await c.query(s)).rows;
+const rows = await q(`select id, code, room_type_id, check_in, check_out, status, payment_method, payment_status, nightly_rate_piastres, total_minor, deposit_minor, cancellation_fee_minor from reservations order by id`);
+for (const r of rows) console.log(JSON.stringify(r));
+console.log('--- payment_events ---');
+for (const r of await q(`select id, reservation_code, provider, status, amount_minor, idempotency_key from payment_events order by id`)) console.log(JSON.stringify(r));
+await c.end();

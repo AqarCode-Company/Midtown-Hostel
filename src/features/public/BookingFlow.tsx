@@ -89,6 +89,9 @@ export const BookingFlow: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState<ConfirmedReservation | null>(null);
+  const [returnInfo, setReturnInfo] = useState<
+    { code: string; status: string; paymentStatus: string; cancelled: boolean } | null
+  >(null);
 
   const loadAvailability = async () => {
     setLoadingAvail(true);
@@ -116,6 +119,48 @@ export const BookingFlow: React.FC = () => {
       loadAvailability();
     }
   }, [step, checkIn, checkOut, adults, children]);
+
+  /**
+   * Coming back from the hosted card checkout. The guest lands on
+   * /book?code=...&paid=1 (or &cancelled=1) with no page state, so without this
+   * the only screen a paying guest sees is a blank booking form. The webhook can
+   * land a moment after the redirect, so a held booking is re-checked briefly.
+   */
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const paid = params.get('paid');
+    const cancelled = params.get('cancelled');
+    const sessionId = params.get('session_id');
+    // The session id proves this browser is the one that paid; without it the
+    // status endpoint refuses, so there is nothing to show here.
+    if (!code || !sessionId || (!paid && !cancelled)) return;
+    let stopped = false;
+
+    const load = async (attempt: number) => {
+      try {
+        const res = await fetch(
+          `/api/v1/reservations/${encodeURIComponent(code)}/payment-status?session_id=${encodeURIComponent(sessionId)}`,
+        );
+        const data = await res.json().catch(() => null);
+        if (stopped) return;
+        if (res.ok && data) {
+          setReturnInfo({ code, status: data.status, paymentStatus: data.paymentStatus, cancelled: Boolean(cancelled) });
+          const waiting = data.status === 'HELD' && data.paymentStatus === 'UNPAID' && !cancelled;
+          if (waiting && attempt < 6) setTimeout(() => load(attempt + 1), 2500);
+          return;
+        }
+        if (attempt < 3) setTimeout(() => load(attempt + 1), 2000);
+        else setReturnInfo({ code, status: 'UNKNOWN', paymentStatus: 'UNKNOWN', cancelled: Boolean(cancelled) });
+      } catch {
+        if (!stopped) setReturnInfo({ code, status: 'UNKNOWN', paymentStatus: 'UNKNOWN', cancelled: Boolean(cancelled) });
+      }
+    };
+    load(0);
+    return () => {
+      stopped = true;
+    };
+  }, []);
 
   const selectedRoomItem = availability.find((a) => a.roomType.slug === selectedSlug);
 
@@ -205,6 +250,76 @@ export const BookingFlow: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  if (returnInfo) {
+    const isPaid = returnInfo.paymentStatus === 'DEPOSIT_PAID' || returnInfo.paymentStatus === 'PAID';
+    const isWaiting = !returnInfo.cancelled && !isPaid && returnInfo.status === 'HELD';
+    const heading = returnInfo.cancelled
+      ? locale === 'ar'
+        ? 'لم يكتمل الدفع'
+        : 'Payment not completed'
+      : isPaid
+        ? locale === 'ar'
+          ? 'تم استلام الدفعة'
+          : 'Payment received'
+        : isWaiting
+          ? locale === 'ar'
+            ? 'بنأكد الدفعة مع البنك'
+            : 'Confirming your payment'
+          : locale === 'ar'
+            ? 'حالة الحجز'
+            : 'Booking status';
+
+    const body = returnInfo.cancelled
+      ? locale === 'ar'
+        ? 'الحجز محفوظ مؤقتًا ولم يتم خصم أي مبلغ. تقدر تدفع تاني أو تختار الدفع عند الوصول.'
+        : 'Your booking is still held and nothing was charged. You can try the card again, or choose to pay at the property.'
+      : isPaid
+        ? locale === 'ar'
+          ? 'الحجز مؤكد والدفعة وصلت. هتلاقي التفاصيل في تطبيق الضيف بنفس الكود واسم العائلة.'
+          : 'Your booking is confirmed and the payment has landed. You can open the Guest App with this code and your surname for the full details.'
+        : isWaiting
+          ? locale === 'ar'
+            ? 'البنك لسه بيأكد العملية، وده بياخد لحظات. الصفحة بتتحدث لوحدها.'
+            : 'The bank is still confirming the payment, which usually takes a moment. This page updates by itself.'
+          : locale === 'ar'
+            ? 'مقدرناش نقرأ حالة الحجز دلوقتي. الكود اللي تحت هو المرجع بتاعك.'
+            : 'We could not read the booking status just now. The code below is your reference.';
+
+    return (
+      <div className="mx-auto max-w-xl px-4 sm:px-6 lg:px-8 py-16 space-y-6">
+        <div className="rounded-xl border border-border bg-surface p-8 space-y-4 text-center">
+          <div className="flex justify-center">
+            {isPaid ? (
+              <CheckCircle2 className="h-10 w-10 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <Calendar className="h-10 w-10 text-brass" aria-hidden="true" />
+            )}
+          </div>
+          <h1 className="font-display text-3xl text-foreground">{heading}</h1>
+          <p className="text-sm text-muted-foreground">{body}</p>
+          <div className="flex items-center justify-center gap-3">
+            <span className="font-mono text-lg text-foreground ltr-digits">{returnInfo.code}</span>
+            <CopyButton value={returnInfo.code} />
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Button
+              onClick={() =>
+                navigate(
+                  `/app?code=${encodeURIComponent(returnInfo.code)}`,
+                )
+              }
+            >
+              {locale === 'ar' ? 'تطبيق الضيف' : 'Guest App'}
+            </Button>
+            <Button variant="secondary" onClick={() => navigate('/book')}>
+              {locale === 'ar' ? 'حجز جديد' : 'New booking'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-12 space-y-8">
