@@ -196,7 +196,7 @@ async function runSeed(): Promise<void> {
             totalMinor: 425000,
             depositMinor: 127500,
             currency: 'EGP',
-            paymentMethod: 'PAYMOB',
+            paymentMethod: 'XPAY',
             paymentStatus: 'DEPOSIT_PAID',
             source: 'BOOKING',
             notes: 'Arrived late; luggage help provided at entrance.',

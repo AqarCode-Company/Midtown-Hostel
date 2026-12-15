@@ -27,14 +27,16 @@ The server defaults to port `3000`; set `PORT` to override it. API calls are sam
 | `NODE_ENV` | Server | `production` serves the built `dist/` instead of Vite middleware |
 | `INITIAL_OWNER_EMAIL` | Staff bootstrap | Defaults to `aqarcodecompany@gmail.com` |
 | `STAFF_ALLOWED_EMAILS` | Staff allowlist | Comma-separated additional staff addresses |
-| `PAYMOB_HMAC_SECRET` | Payment callback | Without it the callback refuses every request |
+| `XPAY_SECRET_KEY` | Card checkout | Without it `POST /payments/xpay/checkout` answers 503 |
+| `XPAY_WEBHOOK_SECRET` | Payment webhook | Without it the webhook refuses every request |
+| `PUBLIC_SITE_URL` | Checkout return links | Absolute site URL used for the post-payment redirect |
 | `SEED_DEMO_DATA` | Seed routine | Demo rows seed outside production by default |
 
 `FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` provides the Firebase Admin credential. On Cloud Run, App Engine, and GCE, Application Default Credentials work with no variable at all.
 
 `FIREBASE_PROJECT_ID` overrides the project id in `firebase-client-config.json` for the Admin SDK.
 
-`.env.example` also lists WhatsApp, SMTP and Paymob API/iframe placeholders. No code reads them yet; do not infer a working integration from their presence.
+`.env.example` also lists WhatsApp and SMTP placeholders. No code reads them yet; do not infer a working integration from their presence.
 
 ## Build and serve
 
@@ -45,7 +47,7 @@ bun run start:prod          # NODE_ENV=production tsx server.ts
 
 The build creates the static client in `dist/`. With `NODE_ENV=production`, `server.ts` serves those files through Express (hashed assets are cached immutably, `index.html` and `sw.js` are revalidated) while continuing to mount the API. `bun run preview` runs Vite's static preview server only; it is not a substitute for the Express production server when API functionality is required.
 
-`start:prod` runs the TypeScript entry point through `tsx`, which is a runtime dependency for that reason; a production install that skips dev dependencies still starts. `bun run lint` runs `tsc --noEmit`. `bun run test` runs the dependency-free self-test (`scripts/selftest.ts`) covering stay nights, quoting, Cairo time handling, cancellation fees, and Paymob signature verification.
+`start:prod` runs the TypeScript entry point through `tsx`, which is a runtime dependency for that reason; a production install that skips dev dependencies still starts. `bun run lint` runs `tsc --noEmit`. `bun run test` runs the dependency-free self-test (`scripts/selftest.ts`) covering stay nights, quoting, Cairo time handling, cancellation fees, and XPay signature verification.
 
 ## Database
 
@@ -84,7 +86,7 @@ The site works without a key: the location card falls back to an address panel w
 - Set room rates for every room type in the dashboard. Rooms without a rate refuse online holds (`RATE_NOT_CONFIGURED`) rather than quoting zero.
 - Restrict the Google Maps browser key to the production domain and only the APIs in use.
 - Confirm all room rates, policies, property facts, locale copy, media, and contact details with the owner; canonical defaults in `src/content/canonical.ts` are not a substitute for sign-off.
-- Online card payment stays disabled until `PAYMOB_HMAC_SECRET` is set and Paymob orders are created with `merchant_order_id` = reservation code. Until then guests book with "pay at the property".
+- Online card payment stays disabled until `XPAY_SECRET_KEY` and `XPAY_WEBHOOK_SECRET` are set and the XPay webhook endpoint is registered against `/api/v1/payments/webhook/xpay`. Until then guests book with "pay at the property".
 - Configure HTTPS, database backups, monitoring, and appropriate access to environment variables in the hosting platform.
 - Run `bun run lint`, `bun run test`, and `bun run build` before deployment.
 

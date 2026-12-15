@@ -114,7 +114,7 @@ export const OperationsDashboard: React.FC = () => {
   const [walkInFirstName, setWalkInFirstName] = useState('');
   const [walkInLastName, setWalkInLastName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
-  const [walkInPayment, setWalkInPayment] = useState<'CASH_ON_ARRIVAL' | 'CARD_AT_PROPERTY' | 'PAYMOB'>('CASH_ON_ARRIVAL');
+  const [walkInPayment, setWalkInPayment] = useState<'CASH_ON_ARRIVAL' | 'CARD_AT_PROPERTY' | 'XPAY'>('CASH_ON_ARRIVAL');
   const [walkInNotes, setWalkInNotes] = useState('');
   const [walkInAutoConfirm, setWalkInAutoConfirm] = useState(true);
 
@@ -1193,7 +1193,7 @@ export const OperationsDashboard: React.FC = () => {
                   options={[
                     { value: 'CASH_ON_ARRIVAL', label: isAr ? 'نقداً عند الوصول' : 'Cash on arrival' },
                     { value: 'CARD_AT_PROPERTY', label: isAr ? 'بطاقة في المكان' : 'Card at property' },
-                    { value: 'PAYMOB', label: 'Paymob' },
+                    { value: 'XPAY', label: 'XPay' },
                   ]}
                 />
               </div>

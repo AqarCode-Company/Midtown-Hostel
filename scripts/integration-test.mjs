@@ -77,16 +77,23 @@ const h5 = await req('POST', '/api/v1/reservations', { body: holdBody({ checkIn:
 rec('B', 'hold zero nights', h5.status === 400, `${h5.status}`);
 
 if (code) {
-  const pay = await req('POST', `/api/v1/reservations/${code}/confirm`, { body: { idempotencyKey: 'qa-pay-' + Date.now(), provider: 'PAYMOB' } });
-  rec('B', 'PAYMOB confirm without payment is refused', pay.status === 409, `${pay.status} ${pay.text.slice(0, 80)}`);
+  const pay = await req('POST', `/api/v1/reservations/${code}/confirm`, { body: { idempotencyKey: 'qa-pay-' + Date.now(), provider: 'XPAY' } });
+  rec('B', 'XPAY confirm without a verified payment is refused', pay.status === 409, `${pay.status} ${pay.text.slice(0, 80)}`);
   const cash = await req('POST', `/api/v1/reservations/${code}/confirm`, { body: { idempotencyKey: 'qa-cash-' + Date.now(), provider: 'CASH_ON_ARRIVAL' } });
   const cashOk = cash.status === 200 && /CONFIRMED/.test(cash.text) && /UNPAID/.test(cash.text);
   rec('B', 'CASH_ON_ARRIVAL confirm -> CONFIRMED/UNPAID', cashOk, `${cash.status}`);
 }
 
-// forged paymob callback
-const wh = await req('POST', '/api/v1/payments/webhook/paymob', { body: { type: 'TRANSACTION', obj: { order: { merchant_order_id: code || 'NM000000' }, success: true, amount_cents: 100 } } });
-rec('B', 'forged webhook rejected', wh.status === 401 || wh.status === 503, `${wh.status} ${wh.text.slice(0, 80)}`);
+// XPay webhook: unsigned, malformed and forged deliveries must never be trusted.
+const forgedBody = { id: 'evt_test_forged', type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_test_forged', amountTotal: 100, currency: 'EGP', paymentStatus: 'paid', metadata: { reservationCode: code || 'NM000000' } } } };
+const whUnsigned = await req('POST', '/api/v1/payments/webhook/xpay', { body: forgedBody });
+rec('B', 'XPay webhook without a signature is refused', whUnsigned.status === 401 || whUnsigned.status === 503, `${whUnsigned.status} ${whUnsigned.text.slice(0, 80)}`);
+const whForged = await req('POST', '/api/v1/payments/webhook/xpay', { body: forgedBody, headers: { 'XPay-Signature': `t=${Math.floor(Date.now() / 1000)},v1=${'0'.repeat(64)}` } });
+rec('B', 'XPay webhook with a wrong signature is refused', whForged.status === 401 || whForged.status === 503, `${whForged.status} ${whForged.text.slice(0, 80)}`);
+const whStale = await req('POST', '/api/v1/payments/webhook/xpay', { body: forgedBody, headers: { 'XPay-Signature': `t=${Math.floor(Date.now() / 1000) - 3600},v1=${'0'.repeat(64)}` } });
+rec('B', 'XPay webhook outside the replay window is refused', whStale.status === 401 || whStale.status === 503, `${whStale.status} ${whStale.text.slice(0, 80)}`);
+const xpayCheckout = await req('POST', '/api/v1/payments/xpay/checkout', { body: { reservationCode: 'NM000000' } });
+rec('B', 'XPay checkout for an unknown booking is refused', xpayCheckout.status === 404 || xpayCheckout.status === 503, `${xpayCheckout.status} ${xpayCheckout.text.slice(0, 80)}`);
 
 // C. guest app
 if (code) {

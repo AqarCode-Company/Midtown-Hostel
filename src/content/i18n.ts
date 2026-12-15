@@ -99,7 +99,7 @@ export interface Dictionary {
     extraLateCheckout: string;
     extraBreakfastEarly: string;
     paymentMethod: string;
-    paymobLabel: string;
+    xpayLabel: string;
     cashLabel: string;
     cardPropertyLabel: string;
     breakdownTitle: string;
@@ -351,7 +351,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       extraLateCheckout: 'Late check-out request (subject to availability)',
       extraBreakfastEarly: 'Early breakfast-to-go box',
       paymentMethod: 'Payment method',
-      paymobLabel: 'Online card / wallet (Paymob · 30% deposit)',
+      xpayLabel: 'Online card / wallet (XPay · 30% deposit)',
       cashLabel: 'Pay cash on arrival (EGP / card at desk)',
       cardPropertyLabel: 'Card at property (Visa / Mastercard / Maestro / JCB)',
       breakdownTitle: 'Price breakdown',
@@ -435,7 +435,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
         { title: 'Children', value: 'All ages welcome (B-4 provisional default)' },
         { title: 'Pets', value: 'Pets are not allowed' },
         { title: 'Smoking', value: 'Non-smoking rooms & indoor spaces; designated smoking area available' },
-        { title: 'Payment methods', value: 'Cash on arrival, Visa, Mastercard, Maestro, JCB, or online via Paymob' },
+        { title: 'Payment methods', value: 'Cash on arrival, Visa, Mastercard, Maestro, JCB, or online via XPay' },
       ],
     },
     guestApp: {
@@ -625,7 +625,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       extraLateCheckout: 'مغادرة متأخرة (حسب التوافر)',
       extraBreakfastEarly: 'تجهيز علبة فطار سفري مبكر',
       paymentMethod: 'طريقة الدفع',
-      paymobLabel: 'دفع أونلاين بالبطاقة أو المحفظة (Paymob · عربون ٣٠٪)',
+      xpayLabel: 'دفع أونلاين بالبطاقة أو المحفظة (XPay · عربون ٣٠٪)',
       cashLabel: 'كاش عند الوصول',
       cardPropertyLabel: 'بطاقة في الاستقبال (فيزا / ماستركارد / مايسترو / JCB)',
       breakdownTitle: 'ملخص التكلفة',
@@ -709,7 +709,7 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
         { title: 'الأطفال', value: 'كل الأعمار مسموح بها (افتراضي مبدئي B-4)' },
         { title: 'الحيوانات الأليفة', value: 'غير مسموح باصطحاب الحيوانات' },
         { title: 'التدخين', value: 'ممنوع في الغرف والأماكن المغلقة، وتوجد منطقة مخصصة للتدخين' },
-        { title: 'الدفع', value: 'كاش عند الوصول أو فيزا / ماستركارد / مايسترو / JCB أو أونلاين عبر Paymob' },
+        { title: 'الدفع', value: 'كاش عند الوصول أو فيزا / ماستركارد / مايسترو / JCB أو أونلاين عبر XPay' },
       ],
     },
     guestApp: {

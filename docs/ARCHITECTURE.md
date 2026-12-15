@@ -39,7 +39,7 @@ The public-facing content is largely sourced from `src/content/canonical.ts` and
 - `src/db/schema.ts` defines the PostgreSQL data model through Drizzle.
 - `src/db/index.ts` creates a PostgreSQL pool from `DATABASE_URL` or `SQL_HOST`/`SQL_PORT`/`SQL_USER`/`SQL_PASSWORD`/`SQL_DB_NAME`, and reports missing configuration instead of silently connecting to `localhost:5432`.
 - `src/db/seed.ts` lazily inserts canonical rooms, settings, and (outside production) demo operations data when the corresponding tables are empty.
-- `src/domain/paymob.ts` contains the pure Paymob HMAC payload builder and signature verifier.
+- `src/domain/xpay.ts` contains the pure XPay signature verifier and event parser, plus the checkout-session client.
 - `drizzle/` holds the generated SQL migrations; `scripts/migrate.ts` applies them through Drizzle's migrator over the app's own pool.
 
 `src/db/schema.ts` defines 11 tables. Changing it requires `bun run db:generate` (writes a new SQL file into `drizzle/`) and `bun run db:migrate` against each database.
@@ -60,11 +60,11 @@ Google Maps uses the browser variable `VITE_GOOGLE_MAPS_API_KEY`. Firebase brows
 
 ## Payment path
 
-Card payments are verified, not asserted. `POST /payments/webhook/paymob` recomputes Paymob's HMAC-SHA512 over the documented field order and compares it in constant time, then reconciles the paid amount against the booking before confirming it. `POST /reservations/:code/confirm` never invents a payment: a `PAYMOB` confirmation requires a verified `PAID` event for that reservation, while pay-at-property confirms the stay and leaves `paymentStatus` at `UNPAID`. With no `PAYMOB_HMAC_SECRET` configured the callback refuses every request (503) rather than trusting the body.
+Card payments are verified, not asserted. `POST /payments/webhook/xpay` recomputes HMAC-SHA256 over the timestamp and the raw body with the endpoint's signing secret, checks the five-minute replay window, compares in constant time, and then reconciles the paid amount against the booking before confirming it. `POST /reservations/:code/confirm` never invents a payment: an `XPAY` confirmation requires a verified `PAID` event for that reservation, while pay-at-property confirms the stay and leaves `paymentStatus` at `UNPAID`. With no `XPAY_WEBHOOK_SECRET` configured the webhook refuses every request (503) rather than trusting the body.
 
 ## Important current limitations
 
-- Paymob order creation is not implemented: the callback is matched on `order.merchant_order_id`, so orders must be created with the reservation code there before card payment can complete end to end.
+- XPay checkout sessions are created server-side with `metadata.reservationCode`; the webhook is matched on that field. The browser never confirms a card booking.
 - Guest lookup is based on a booking code and surname and is rate limited; it is not a durable authenticated guest session.
 - Content Security Policy is disabled in Helmet because the Maps loader needs inline script; tighten it for a production deployment.
 - Images referenced from `src/content/canonical.ts` use `/src/assets/...` URLs that a build plugin copies into `dist/`; they are not hashed or optimised by Vite.

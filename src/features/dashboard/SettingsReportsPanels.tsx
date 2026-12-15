@@ -65,7 +65,7 @@ export const ReportsPanel: React.FC<{ data: DashboardOverview; locale?: 'en' | '
   const avgOccupancy =
     data.occupancy14.reduce((s, d) => s + d.pct, 0) / Math.max(1, data.occupancy14.length);
 
-  const paymentBreakdown = ['PAYMOB', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY'].map((method) => {
+  const paymentBreakdown = ['XPAY', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY'].map((method) => {
     const matching = active.filter((r) => r.paymentMethod === method);
     return {
       method,

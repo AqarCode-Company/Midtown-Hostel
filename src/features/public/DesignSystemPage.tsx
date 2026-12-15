@@ -45,7 +45,7 @@ export const DesignSystemPage: React.FC = () => {
   const [guestName, setGuestName] = useState('');
   const [guestNotes, setGuestNotes] = useState('');
   const [airportPickup, setAirportPickup] = useState(true);
-  const [payMethod, setPayMethod] = useState<'cash' | 'card' | 'paymob'>('cash');
+  const [payMethod, setPayMethod] = useState<'cash' | 'card' | 'xpay'>('cash');
   const [thinChannels, setThinChannels] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -223,9 +223,9 @@ export const DesignSystemPage: React.FC = () => {
             />
             <RadioOption
               name="ds-pay"
-              checked={payMethod === 'paymob'}
-              onSelect={() => setPayMethod('paymob')}
-              label={isAr ? 'دفع مقدم عبر Paymob (٢٥٪)' : 'Online 25% deposit (Paymob)'}
+              checked={payMethod === 'xpay'}
+              onSelect={() => setPayMethod('xpay')}
+              label={isAr ? 'دفع مقدم عبر XPay (٢٥٪)' : 'Online 25% deposit (XPay)'}
               description={isAr ? 'معدل مستضاف يعتمد على سعر الصرف المعتمد' : 'Hosted EGP checkout once rates are configured'}
             />
           </div>

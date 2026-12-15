@@ -24,6 +24,7 @@ import {
   GuestLookupSchema,
   GuestRequestSchema,
   ReservationActionSchema,
+  XpayCheckoutSchema,
   UpdateRateSchema,
   UpdateRequestStatusSchema,
   UpdateSettingSchema,
@@ -35,7 +36,7 @@ import {
   enumerateStayNights,
   MAX_STAY_NIGHTS,
 } from '../domain/booking.ts';
-import { parsePaymobCallback, verifyPaymobHmac } from '../domain/paymob.ts';
+import { createXpayCheckoutSession, parseXpayEvent, verifyXpayWebhook } from '../domain/xpay.ts';
 import { CANONICAL_TOURS } from '../content/canonical.ts';
 import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth.ts';
 
@@ -607,7 +608,7 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
     let amountPaid = 0;
     let payload: Record<string, unknown>;
 
-    if (provider === 'PAYMOB') {
+    if (provider === 'XPAY') {
       // Card payments are only honoured once the signed provider callback has
       // recorded a paid event for this reservation. This endpoint never invents one.
       const paidEvents = await db
@@ -616,7 +617,7 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
         .where(
           and(
             eq(paymentEvents.reservationCode, code),
-            eq(paymentEvents.provider, 'PAYMOB'),
+            eq(paymentEvents.provider, provider),
             eq(paymentEvents.status, 'PAID'),
           ),
         );
@@ -674,33 +675,23 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
 });
 
 /**
- * Paymob transaction callback.
+ * XPay hosted checkout.
  *
- * Verification is fail-closed:
- *   - no PAYMOB_HMAC_SECRET configured  -> 503, nothing is recorded
- *   - missing or wrong HMAC signature   -> 401, nothing is recorded
- *   - unknown reservation               -> 404, nothing is recorded
- *   - amount does not match the booking -> 409, event stored for review, booking untouched
- * Only a signed callback whose amount matches the booking confirms the reservation.
- *
- * Paymob must create the order with `merchant_order_id` set to the reservation code.
+ * Creates a checkout session for a held reservation and returns the hosted page
+ * URL. Fail-closed: with no XPAY_SECRET_KEY configured the route answers 503 and
+ * no session is created, so a deployment can never start a payment it cannot
+ * verify. The reservation code travels in the session metadata and comes back on
+ * the webhook as data.object.metadata.reservationCode.
  */
-apiRouter.post('/payments/webhook/:provider', async (req, res) => {
+apiRouter.post('/payments/xpay/checkout', bookingLookupLimiter, async (req, res) => {
   try {
     await ensureSeeded();
-    const provider = String(req.params.provider ?? '').toUpperCase();
-    if (provider !== 'PAYMOB') {
-      res.status(404).json({
-        error: { code: 'UNKNOWN_PROVIDER', message: 'Unsupported payment provider.' },
-      });
-      return;
-    }
 
-    const secret = process.env['PAYMOB_HMAC_SECRET']?.trim();
-    if (!secret) {
+    const secretKey = process.env['XPAY_SECRET_KEY']?.trim();
+    if (!secretKey) {
       console.error(
-        '[payments] Rejected a Paymob callback because PAYMOB_HMAC_SECRET is not configured. ' +
-          'Set it from the Paymob dashboard before enabling online payments.',
+        '[payments] XPay checkout refused because XPAY_SECRET_KEY is not configured. ' +
+          'Set the test secret key from the XPay dashboard before enabling online payments.',
       );
       res.status(503).json({
         error: {
@@ -711,27 +702,127 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
       return;
     }
 
-    const signature =
-      (typeof req.query.hmac === 'string' ? req.query.hmac : '') ||
-      (typeof req.header('x-paymob-hmac') === 'string' ? (req.header('x-paymob-hmac') as string) : '');
+    const parsed = XpayCheckoutSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid checkout request.' } });
+      return;
+    }
+    const code = parsed.data.reservationCode.trim().toUpperCase();
 
-    const callback = parsePaymobCallback(req.body);
-    if (!callback) {
-      res.status(400).json({
-        error: { code: 'INVALID_WEBHOOK', message: 'Unrecognised payment callback payload.' },
+    const rows = await db.select().from(reservations).where(eq(reservations.code, code)).limit(1);
+    const reservation = rows[0];
+    if (!reservation) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Reservation not found.' } });
+      return;
+    }
+    if (reservation.status !== 'HELD') {
+      res.status(409).json({
+        error: { code: 'NOT_HELD', message: 'Only a held reservation can start a payment.' },
+      });
+      return;
+    }
+    if (reservation.expiresAt && reservation.expiresAt.getTime() < Date.now()) {
+      res.status(409).json({ error: { code: 'HOLD_EXPIRED', message: 'This hold has expired.' } });
+      return;
+    }
+
+    const expectedAmount =
+      reservation.depositMinor > 0 ? reservation.depositMinor : reservation.totalMinor;
+    if (expectedAmount <= 0) {
+      res.status(409).json({
+        error: { code: 'NOTHING_TO_CHARGE', message: 'This booking has no amount to charge.' },
       });
       return;
     }
 
-    if (!signature || !verifyPaymobHmac(callback.transaction, signature, secret)) {
-      console.warn('[payments] Paymob callback rejected: HMAC signature did not verify.');
+    const siteUrl =
+      process.env['PUBLIC_SITE_URL']?.trim().replace(/\/+$/, '') ||
+      `${req.protocol}://${req.get('host')}`;
+
+    const session = await createXpayCheckoutSession(
+      {
+        reservationCode: code,
+        amountMinor: expectedAmount,
+        currency: reservation.currency || 'EGP',
+        productName: `New Midtown booking ${code}`,
+        successUrl: `${siteUrl}/book?code=${encodeURIComponent(code)}&paid=1&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${siteUrl}/book?code=${encodeURIComponent(code)}&cancelled=1`,
+        customerEmail: reservation.guestEmail ?? undefined,
+      },
+      secretKey,
+      process.env['XPAY_API_BASE']?.trim() || 'https://api.xpay.app',
+    );
+
+    res.status(201).json({
+      sessionId: session.sessionId,
+      url: session.url,
+      amountMinor: session.amountMinor,
+      currency: session.currency,
+    });
+  } catch (error) {
+    console.error('XPay checkout failed:', error);
+    res.status(502).json({
+      error: { code: 'PAYMENT_PROVIDER_ERROR', message: 'Could not start the card payment.' },
+    });
+  }
+});
+
+/**
+ * XPay webhook (checkout.session.completed and related events).
+ *
+ * Verification is fail-closed:
+ *   - no XPAY_WEBHOOK_SECRET configured -> 503, nothing is recorded
+ *   - missing, malformed, stale or wrong signature -> 401, nothing is recorded
+ *   - unknown reservation -> 404, nothing is recorded
+ *   - amount does not match the booking -> 409, event stored for review
+ *   - a second delivery of the same event id -> idempotent replay, nothing new
+ * Only a verified, amount-matched, paid event confirms the reservation.
+ */
+apiRouter.post('/payments/webhook/xpay', async (req, res) => {
+  try {
+    await ensureSeeded();
+
+    const secret = process.env['XPAY_WEBHOOK_SECRET']?.trim();
+    if (!secret) {
+      console.error(
+        '[payments] Rejected an XPay webhook because XPAY_WEBHOOK_SECRET is not configured. ' +
+          'Set it from the XPay dashboard (Developers -> Webhooks) before enabling online payments.',
+      );
+      res.status(503).json({
+        error: {
+          code: 'PAYMENTS_NOT_CONFIGURED',
+          message: 'Online payments are not configured on this deployment.',
+        },
+      });
+      return;
+    }
+
+    const rawBody = (req as unknown as { rawBody?: Buffer }).rawBody?.toString('utf8');
+    if (!rawBody) {
+      res.status(400).json({
+        error: { code: 'INVALID_WEBHOOK', message: 'The raw request body was not captured.' },
+      });
+      return;
+    }
+
+    const verification = verifyXpayWebhook(rawBody, req.header('xpay-signature'), secret);
+    if (!verification.valid) {
+      console.warn(`[payments] XPay webhook rejected: ${verification.reason}.`);
       res.status(401).json({
         error: { code: 'INVALID_SIGNATURE', message: 'Payment callback signature did not verify.' },
       });
       return;
     }
 
-    const idempotencyKey = `paymob:${callback.transactionId}`;
+    const event = parseXpayEvent(verification.event);
+    if (!event) {
+      res.status(400).json({
+        error: { code: 'INVALID_WEBHOOK', message: 'Unrecognised payment event payload.' },
+      });
+      return;
+    }
+
+    const idempotencyKey = `xpay:${event.eventId}`;
     const existing = await db
       .select()
       .from(paymentEvents)
@@ -742,55 +833,80 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
       return;
     }
 
+    if (event.livemode) {
+      // Test and live keys are separate. A live event here means the wrong secret
+      // is configured, so refuse it and record nothing.
+      console.error('[payments] Refused a live-mode XPay event on this deployment.');
+      res.status(409).json({
+        error: { code: 'LIVE_EVENT_REFUSED', message: 'Live payment events are not accepted here.' },
+      });
+      return;
+    }
+
+    if (!event.reservationCode) {
+      res.status(400).json({
+        error: { code: 'MISSING_RESERVATION', message: 'The session carries no reservation code.' },
+      });
+      return;
+    }
+
     const rows = await db
       .select()
       .from(reservations)
-      .where(eq(reservations.code, callback.reservationCode))
+      .where(eq(reservations.code, event.reservationCode))
       .limit(1);
     const reservation = rows[0];
     if (!reservation) {
       console.warn(
-        `[payments] Paymob callback for unknown order ${callback.reservationCode} (txn ${callback.transactionId}).`,
+        `[payments] XPay event for unknown order ${event.reservationCode} (session ${event.sessionId}).`,
       );
       res.status(404).json({ error: { code: 'UNKNOWN_ORDER', message: 'Unknown reservation code.' } });
       return;
     }
 
     const storedPayload = {
-      provider: 'PAYMOB',
-      transactionId: callback.transactionId,
-      success: callback.success,
-      currency: callback.currency,
-      amountCents: callback.amountCents,
+      provider: 'XPAY',
+      eventId: event.eventId,
+      eventType: event.type,
+      sessionId: event.sessionId,
+      paymentStatus: event.paymentStatus,
+      currency: event.currency,
+      amountMinor: event.amountMinor,
+      livemode: event.livemode,
       verifiedSignature: true,
     };
 
-    if (!callback.success) {
+    const paid =
+      event.paymentStatus === 'paid' &&
+      (event.type === 'checkout.session.completed' ||
+        event.type === 'checkout.session.async_payment_succeeded');
+
+    if (!paid) {
       await db.insert(paymentEvents).values({
         idempotencyKey,
-        reservationCode: callback.reservationCode,
-        provider: 'PAYMOB',
-        status: 'FAILED',
-        amountMinor: callback.amountCents,
+        reservationCode: event.reservationCode,
+        provider: 'XPAY',
+        status: event.paymentStatus === 'paid' ? 'PAID' : 'FAILED',
+        amountMinor: event.amountMinor,
         payload: storedPayload,
       });
-      res.json({ received: true, status: 'FAILED' });
+      res.json({ received: true, status: event.paymentStatus });
       return;
     }
 
     const expectedAmount =
       reservation.depositMinor > 0 ? reservation.depositMinor : reservation.totalMinor;
 
-    if (callback.amountCents !== expectedAmount) {
+    if (event.amountMinor !== expectedAmount) {
       console.warn(
-        `[payments] Amount mismatch for ${callback.reservationCode}: paid ${callback.amountCents}, expected ${expectedAmount}.`,
+        `[payments] XPay amount mismatch for ${event.reservationCode}: paid ${event.amountMinor}, expected ${expectedAmount}.`,
       );
       await db.insert(paymentEvents).values({
         idempotencyKey,
-        reservationCode: callback.reservationCode,
-        provider: 'PAYMOB',
+        reservationCode: event.reservationCode,
+        provider: 'XPAY',
         status: 'AMOUNT_MISMATCH',
-        amountMinor: callback.amountCents,
+        amountMinor: event.amountMinor,
         payload: { ...storedPayload, expectedAmountMinor: expectedAmount },
       });
       res.status(409).json({
@@ -799,16 +915,15 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
       return;
     }
 
-    const paymentStatus =
-      callback.amountCents >= reservation.totalMinor ? 'PAID' : 'DEPOSIT_PAID';
+    const paymentStatus = event.amountMinor >= reservation.totalMinor ? 'PAID' : 'DEPOSIT_PAID';
 
     await db.transaction(async (tx) => {
       await tx.insert(paymentEvents).values({
         idempotencyKey,
-        reservationCode: callback.reservationCode,
-        provider: 'PAYMOB',
+        reservationCode: event.reservationCode,
+        provider: 'XPAY',
         status: 'PAID',
-        amountMinor: callback.amountCents,
+        amountMinor: event.amountMinor,
         payload: storedPayload,
       });
 
@@ -816,7 +931,7 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
         .update(reservations)
         .set({
           status: 'CONFIRMED',
-          paymentMethod: 'PAYMOB',
+          paymentMethod: 'XPAY',
           paymentStatus,
           expiresAt: null,
         })
@@ -825,7 +940,7 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
 
     res.json({ received: true, idempotentReplay: false, status: paymentStatus });
   } catch (error) {
-    console.error('Webhook failed:', error);
+    console.error('XPay webhook failed:', error);
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Webhook error.' } });
   }
 });

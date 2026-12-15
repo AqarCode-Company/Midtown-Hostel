@@ -85,7 +85,7 @@ export const BookingFlow: React.FC = () => {
   const [guestCountry, setGuestCountry] = useState('');
   const [notes, setNotes] = useState('');
   const [extras, setExtras] = useState<Array<'airport_transfer' | 'late_checkout' | 'breakfast_early'>>([]);
-  const [paymentMethod, setPaymentMethod] = useState<'PAYMOB' | 'CASH_ON_ARRIVAL' | 'CARD_AT_PROPERTY'>('CASH_ON_ARRIVAL');
+  const [paymentMethod, setPaymentMethod] = useState<'XPAY' | 'CASH_ON_ARRIVAL' | 'CARD_AT_PROPERTY'>('CASH_ON_ARRIVAL');
 
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState<ConfirmedReservation | null>(null);
@@ -161,6 +161,26 @@ export const BookingFlow: React.FC = () => {
       }
 
       const code = holdData.reservation.code;
+
+      if (paymentMethod === 'XPAY') {
+        // Card payment: the hold stays HELD until XPay's signed webhook confirms
+        // it, so the guest is handed to XPay's hosted page instead of being
+        // confirmed here.
+        const checkoutRes = await fetch('/api/v1/payments/xpay/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reservationCode: code }),
+        });
+        const checkoutData = await checkoutRes.json().catch(() => null);
+        if (!checkoutRes.ok || !checkoutData?.url) {
+          setErrorMsg(checkoutData?.error?.message || t.common.errorGeneric);
+          setSubmitting(false);
+          return;
+        }
+        window.location.href = checkoutData.url as string;
+        return;
+      }
+
       const confirmRes = await fetch(`/api/v1/reservations/${encodeURIComponent(code)}/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -447,7 +467,7 @@ export const BookingFlow: React.FC = () => {
                 [
                   ['CASH_ON_ARRIVAL', t.booking.cashLabel],
                   ['CARD_AT_PROPERTY', t.booking.cardPropertyLabel],
-                  ['PAYMOB', t.booking.paymobLabel],
+                  ['XPAY', t.booking.xpayLabel],
                 ] as const
               ).map(([val, label]) => (
                 <RadioOption
@@ -528,7 +548,7 @@ export const BookingFlow: React.FC = () => {
                       : t.rooms.checkAvailability}
                   </span>
                 </div>
-                {paymentMethod === 'PAYMOB' && selectedRoomItem?.rateConfigured && (
+                {paymentMethod === 'XPAY' && selectedRoomItem?.rateConfigured && (
                   <div className="flex justify-between text-xs text-brass">
                     <span>{t.booking.depositLabel}</span>
                     <span className="ltr-digits">{formatEgp(selectedRoomItem.depositMinor)}</span>

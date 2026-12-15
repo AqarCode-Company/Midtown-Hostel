@@ -96,7 +96,7 @@ export const reservations = pgTable(
     totalMinor: integer('total_minor').notNull().default(0),
     depositMinor: integer('deposit_minor').notNull().default(0),
     currency: text('currency').notNull().default('EGP'),
-    paymentMethod: text('payment_method').notNull().default('CASH_ON_ARRIVAL'), // PAYMOB | CASH_ON_ARRIVAL | CARD_AT_PROPERTY
+    paymentMethod: text('payment_method').notNull().default('CASH_ON_ARRIVAL'), // XPAY | CASH_ON_ARRIVAL | CARD_AT_PROPERTY
     paymentStatus: text('payment_status').notNull().default('UNPAID'), // UNPAID | DEPOSIT_PAID | PAID | REFUNDED
     source: text('source').notNull().default('DIRECT'), // DIRECT | BOOKING | HOSTELWORLD | WALK_IN
     extras: jsonb('extras').$type<Array<{ id: string; label: string; priceMinor: number }>>().notNull().default([]),

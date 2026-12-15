@@ -13,7 +13,8 @@ All routes are mounted under `/api/v1`. JSON endpoints use JSON request and resp
 | `GET` | `/tours` | List canonical tour packages | Public |
 | `POST` | `/reservations` | Create a 15-minute reservation hold | Public; optional `Idempotency-Key` header (unique per hold). Refuses rooms whose rate is not configured (`409 RATE_NOT_CONFIGURED`) |
 | `POST` | `/reservations/:code/confirm` | Confirm a hold | Public. Card confirmation requires a verified provider payment for that booking (see below) |
-| `POST` | `/payments/webhook/paymob` | Paymob transaction callback | Public route, signature-verified. Fails closed (see below) |
+| `POST` | `/payments/xpay/checkout` | Create an XPay hosted checkout session for a held booking | Public; `503 PAYMENTS_NOT_CONFIGURED` when `XPAY_SECRET_KEY` is absent. Only a `HELD`, unexpired booking can start a payment |
+| `POST` | `/payments/webhook/xpay` | XPay webhook (checkout session events) | Public route, signature-verified over the raw body. Fails closed (see below) |
 | `POST` | `/contact` | Submit a contact message | Public; rate limited |
 | `POST` | `/guest-app/session` | Look up a stay using booking code and surname | Public; rate limited; does not issue a session token |
 | `POST` | `/guest-app/requests` | Submit a guest request after code/surname verification | Public; rate limited |
@@ -30,22 +31,26 @@ Reservation codes are `NM` followed by six digits. Lookups compare the surname i
 `POST /reservations/:code/confirm` accepts `{ idempotencyKey, provider }`:
 
 - `CASH_ON_ARRIVAL` / `CARD_AT_PROPERTY` — confirms the booking and leaves `paymentStatus` as `UNPAID`. Nothing is charged, so nothing is marked paid.
-- `PAYMOB` — only confirms when a **signature-verified** payment event for that booking exists and covers at least the deposit. Otherwise it returns `409 PAYMENT_NOT_VERIFIED` and the hold stays `HELD`.
+- `XPAY` — only confirms when a **signature-verified** payment event for that booking exists and covers at least the deposit. Otherwise it returns `409 PAYMENT_NOT_VERIFIED` and the hold stays `HELD`.
 
-`POST /payments/webhook/paymob` verifies the Paymob HMAC-SHA512 signature over the documented field order before touching any record:
+Card payment is a hosted checkout redirect: the client creates a hold, calls `POST /payments/xpay/checkout`, and sends the guest to the returned XPay `url`. The booking is confirmed by the webhook, never by the browser.
+
+`POST /payments/webhook/xpay` verifies `XPay-Signature: t=<unix>,v1=<hex>`, where `v1` is HMAC-SHA256 of `${t}.${rawBody}` with the endpoint's signing secret, inside a five-minute replay window, compared in constant time. The raw bytes are captured before JSON parsing, so re-serialisation cannot break the HMAC.
 
 | Situation | Response | Booking effect |
 | --- | --- | --- |
-| `PAYMOB_HMAC_SECRET` not set | `503 PAYMENTS_NOT_CONFIGURED` | none |
-| Missing or wrong signature | `401 INVALID_SIGNATURE` | none |
-| Payload without an order reference | `400 INVALID_WEBHOOK` | none |
+| `XPAY_WEBHOOK_SECRET` not set | `503 PAYMENTS_NOT_CONFIGURED` | none |
+| Missing, malformed, stale or wrong signature | `401 INVALID_SIGNATURE` | none |
+| Event without a checkout session | `400 INVALID_WEBHOOK` | none |
+| Live-mode event on a test deployment | `409 LIVE_EVENT_REFUSED` | none |
+| Session without `metadata.reservationCode` | `400 MISSING_RESERVATION` | none |
 | Unknown reservation code | `404 UNKNOWN_ORDER` | none |
-| `success: false` | `200` | `payment_events` row with status `FAILED` |
-| Amount ≠ deposit (or total when no deposit) | `409 AMOUNT_MISMATCH` | event stored as `AMOUNT_MISMATCH`; booking untouched |
+| Not paid (`paymentStatus` other than `paid`) | `200` | `payment_events` row with status `FAILED` |
+| Amount != deposit (or total when no deposit) | `409 AMOUNT_MISMATCH` | event stored as `AMOUNT_MISMATCH`; booking untouched |
 | Correct signature and amount | `200` | booking `CONFIRMED`, `DEPOSIT_PAID` (or `PAID` when the full total is paid) |
-| Replay of the same transaction id | `200 idempotentReplay: true` | none |
+| Replay of the same event id | `200 idempotentReplay: true` | none |
 
-Paymob must create the order with `merchant_order_id` set to the reservation code; the callback is matched on that field. Transaction ids are used as the idempotency key (`paymob:<id>`).
+The checkout session is created with `metadata.reservationCode` set to the reservation code, and the webhook is matched on that field. XPay event ids (`evt_...`) are the idempotency key (`xpay:<event id>`).
 
 ## Staff endpoints
 

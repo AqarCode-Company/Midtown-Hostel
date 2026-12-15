@@ -15,7 +15,7 @@ export const CreateHoldSchema = z.object({
   guestCountry: z.string().trim().max(80).default(''),
   guestLocale: z.enum(['en', 'ar']).default('en'),
   extras: z.array(z.enum(['airport_transfer', 'late_checkout', 'breakfast_early'])).default([]),
-  paymentMethod: z.enum(['PAYMOB', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY']).default('CASH_ON_ARRIVAL'),
+  paymentMethod: z.enum(['XPAY', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY']).default('CASH_ON_ARRIVAL'),
   notes: z.string().trim().max(500).default(''),
 });
 
@@ -23,7 +23,11 @@ export type CreateHoldInput = z.infer<typeof CreateHoldSchema>;
 
 export const ConfirmPaymentSchema = z.object({
   idempotencyKey: z.string().min(8).max(120),
-  provider: z.enum(['PAYMOB', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY']),
+  provider: z.enum(['XPAY', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY']),
+});
+
+export const XpayCheckoutSchema = z.object({
+  reservationCode: z.string().trim().min(4).max(24),
 });
 
 export const ContactFormSchema = z.object({

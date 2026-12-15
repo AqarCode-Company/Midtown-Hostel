@@ -14,11 +14,10 @@ import {
   todayInCairo,
 } from '../src/domain/booking.ts';
 import {
-  buildPaymobHmacPayload,
-  computePaymobHmac,
-  parsePaymobCallback,
-  verifyPaymobHmac,
-} from '../src/domain/paymob.ts';
+  computeXpaySignature,
+  parseXpayEvent,
+  verifyXpayWebhook,
+} from '../src/domain/xpay.ts';
 
 let passed = 0;
 function check(name: string, fn: () => void) {
@@ -155,86 +154,73 @@ check('yesterday in Cairo counts as past', () => {
   assert.equal(isPastDate('2026-12-16', now), false);
 });
 
-console.log('domain/paymob');
+console.log('domain/xpay');
 
-const secret = 'test-hmac-secret';
-const transaction = {
-  amount_cents: 33000,
-  created_at: '2026-12-15T10:00:00.000000',
-  currency: 'EGP',
-  error_occured: false,
-  has_parent_transaction: false,
-  id: 987654,
-  integration_id: 4242,
-  is_3d_secure: true,
-  is_auth: false,
-  is_capture: false,
-  is_refunded: false,
-  is_standalone_payment: true,
-  is_voided: false,
-  order: { id: 555, merchant_order_id: 'NM123456' },
-  owner: 1234,
-  pending: false,
-  source_data: { pan: '2346', sub_type: 'MasterCard', type: 'card' },
-  success: true,
-};
+const webhookSecret = 'whsec_test_secret';
+const eventBody = JSON.stringify({
+  id: 'evt_test_1',
+  object: 'event',
+  type: 'checkout.session.completed',
+  livemode: false,
+  data: {
+    object: {
+      id: 'cs_test_1',
+      object: 'checkout.session',
+      status: 'complete',
+      paymentStatus: 'paid',
+      amountTotal: 33000,
+      currency: 'EGP',
+      metadata: { reservationCode: 'NM123456' },
+    },
+  },
+});
+const eventTimestamp = 1_767_000_000;
+const eventSignature = computeXpaySignature(eventBody, eventTimestamp, webhookSecret);
+const signatureHeader = `t=${eventTimestamp},v1=${eventSignature}`;
 
-check('HMAC payload follows the documented field order', () => {
-  assert.equal(
-    buildPaymobHmacPayload(transaction),
-    '33000' +
-      '2026-12-15T10:00:00.000000' +
-      'EGP' +
-      'false' +
-      'false' +
-      '987654' +
-      '4242' +
-      'true' +
-      'false' +
-      'false' +
-      'false' +
-      'true' +
-      'false' +
-      '555' +
-      '1234' +
-      'false' +
-      '2346' +
-      'MasterCard' +
-      'card' +
-      'true',
-  );
+check('a correctly signed event verifies and parses', () => {
+  const result = verifyXpayWebhook(eventBody, signatureHeader, webhookSecret, eventTimestamp + 10);
+  assert.equal(result.valid, true);
+  if (!result.valid) return;
+  const event = parseXpayEvent(result.event);
+  assert.ok(event);
+  assert.equal(event?.eventId, 'evt_test_1');
+  assert.equal(event?.sessionId, 'cs_test_1');
+  assert.equal(event?.reservationCode, 'NM123456');
+  assert.equal(event?.amountMinor, 33000);
+  assert.equal(event?.currency, 'EGP');
+  assert.equal(event?.paymentStatus, 'paid');
+  assert.equal(event?.livemode, false);
 });
 
-check('a correct signature verifies', () => {
-  const signature = computePaymobHmac(transaction, secret);
-  assert.equal(verifyPaymobHmac(transaction, signature, secret), true);
-  // Upper-case hex from the provider still verifies.
-  assert.equal(verifyPaymobHmac(transaction, signature.toUpperCase(), secret), true);
-});
-
-check('a tampered amount fails verification', () => {
-  const signature = computePaymobHmac(transaction, secret);
-  const tampered = { ...transaction, amount_cents: 1 };
-  assert.equal(verifyPaymobHmac(tampered, signature, secret), false);
+check('a tampered body fails verification', () => {
+  const tampered = eventBody.replace('33000', '100');
+  const result = verifyXpayWebhook(tampered, signatureHeader, webhookSecret, eventTimestamp + 10);
+  assert.equal(result.valid, false);
 });
 
 check('a different secret fails verification', () => {
-  const signature = crypto.createHmac('sha512', 'other-secret').update(buildPaymobHmacPayload(transaction)).digest('hex');
-  assert.equal(verifyPaymobHmac(transaction, signature, secret), false);
+  const result = verifyXpayWebhook(eventBody, signatureHeader, 'whsec_other', eventTimestamp + 10);
+  assert.equal(result.valid, false);
 });
 
-check('parses the obj envelope and reads the reservation code from the order', () => {
-  const parsed = parsePaymobCallback({ type: 'TRANSACTION', obj: transaction });
-  assert.ok(parsed);
-  assert.equal(parsed?.reservationCode, 'NM123456');
-  assert.equal(parsed?.amountCents, 33000);
-  assert.equal(parsed?.transactionId, '987654');
-  assert.equal(parsed?.success, true);
+check('a timestamp outside the five-minute window is rejected', () => {
+  const result = verifyXpayWebhook(eventBody, signatureHeader, webhookSecret, eventTimestamp + 301);
+  assert.equal(result.valid, false);
+  assert.equal(result.valid === false && result.reason, 'stale-timestamp');
 });
 
-check('rejects payloads without an order reference', () => {
-  assert.equal(parsePaymobCallback({ obj: { id: 1, amount_cents: 10, success: true } }), null);
-  assert.equal(parsePaymobCallback(null), null);
+check('missing and malformed signature headers are rejected', () => {
+  const missing = verifyXpayWebhook(eventBody, undefined, webhookSecret, eventTimestamp);
+  assert.equal(missing.valid, false);
+  const malformed = verifyXpayWebhook(eventBody, 'v1=abc', webhookSecret, eventTimestamp);
+  assert.equal(malformed.valid, false);
+  assert.equal(malformed.valid === false && malformed.reason, 'malformed-header');
+});
+
+check('events without a checkout session are not parsed as payments', () => {
+  assert.equal(parseXpayEvent({ id: 'evt_test_2', type: 'customer.created', data: {} }), null);
+  assert.equal(parseXpayEvent({}), null);
 });
 
 console.log(`\n${passed} checks passed.`);

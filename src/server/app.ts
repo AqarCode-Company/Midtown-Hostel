@@ -24,7 +24,17 @@ export function createApp(): express.Express {
     }),
   );
 
-  app.use(express.json({ limit: '256kb' }));
+  // The raw bytes are kept alongside the parsed body: provider webhooks sign the
+  // exact request body (XPay signs `${timestamp}.${rawBody}`), and re-serialising
+  // parsed JSON changes whitespace and key order, which breaks the HMAC.
+  app.use(
+    express.json({
+      limit: '256kb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
   app.use('/api/v1', apiRouter);
 
   // Unknown API paths answer JSON. Without this the SPA catch-all in server.ts
