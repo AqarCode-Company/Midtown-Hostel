@@ -1,5 +1,3 @@
-import { initializeApp, getApps, getApp, cert, type App } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
 /**
@@ -15,8 +13,17 @@ import firebaseConfig from '../../firebase-applet-config.json' with { type: 'jso
  *                                  automatic on Cloud Run / GCE / App Engine
  *
  * FIREBASE_PROJECT_ID overrides the project id from firebase-applet-config.json.
+ *
+ * The SDK is imported on first use rather than at module load: on a serverless
+ * host the entry point is evaluated for every cold start, and pulling in the
+ * Admin SDK there costs start-up time and can fail on hosts whose runtime
+ * cannot load one of its dependencies. Public routes never need it.
  */
 const projectId = process.env['FIREBASE_PROJECT_ID']?.trim() || firebaseConfig.projectId;
+
+type AdminAuth = import('firebase-admin/auth').Auth;
+
+let cachedAuth: AdminAuth | null = null;
 
 function readServiceAccountFromEnv(): Record<string, unknown> | null {
   const raw = process.env['FIREBASE_SERVICE_ACCOUNT_JSON']?.trim();
@@ -38,18 +45,23 @@ function readServiceAccountFromEnv(): Record<string, unknown> | null {
   }
 }
 
-function createAdminApp(): App {
+/** Returns the Admin Auth client, initialising the SDK the first time it is needed. */
+export async function getAdminAuth(): Promise<AdminAuth> {
+  if (cachedAuth) return cachedAuth;
+
+  const { initializeApp, getApps, getApp, cert } = await import('firebase-admin/app');
+  const { getAuth } = await import('firebase-admin/auth');
+
   const serviceAccount = readServiceAccountFromEnv();
-  if (serviceAccount) {
-    return initializeApp({
-      projectId,
-      credential: cert(serviceAccount as Parameters<typeof cert>[0]),
-    });
-  }
-  // ADC: GOOGLE_APPLICATION_CREDENTIALS, or the metadata server on Google Cloud.
-  return initializeApp({ projectId });
+  const adminApp = getApps().length
+    ? getApp()
+    : initializeApp(
+        serviceAccount
+          ? { projectId, credential: cert(serviceAccount as Parameters<typeof cert>[0]) }
+          : // ADC: GOOGLE_APPLICATION_CREDENTIALS, or the metadata server on Google Cloud.
+            { projectId },
+      );
+
+  cachedAuth = getAuth(adminApp);
+  return cachedAuth;
 }
-
-const adminApp = getApps().length ? getApp() : createAdminApp();
-
-export const adminAuth = getAuth(adminApp);
