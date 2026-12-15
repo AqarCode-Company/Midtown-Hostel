@@ -22,9 +22,9 @@ export const JsonLdSchema: React.FC = () => {
       name: locale === 'ar' ? CANONICAL_PROPERTY.nameAr : CANONICAL_PROPERTY.nameEn,
       address: {
         '@type': 'PostalAddress',
-        streetAddress: '8 Gawad Housny St, 4th floor',
-        addressLocality: 'Abdeen',
-        addressRegion: 'Cairo',
+        streetAddress: CANONICAL_PROPERTY.streetEn,
+        addressLocality: CANONICAL_PROPERTY.localityEn,
+        addressRegion: CANONICAL_PROPERTY.regionEn,
         postalCode: CANONICAL_PROPERTY.postalCode,
         addressCountry: 'EG',
       },
@@ -34,8 +34,8 @@ export const JsonLdSchema: React.FC = () => {
         longitude: CANONICAL_PROPERTY.coordinates.lng,
       },
       telephone: CANONICAL_PROPERTY.landline,
-      checkinTime: '15:00',
-      checkoutTime: '11:00',
+      checkinTime: CANONICAL_PROPERTY.checkInTime,
+      checkoutTime: CANONICAL_PROPERTY.checkOutTime,
       numberOfRooms: CANONICAL_PROPERTY.totalRooms,
       amenityFeature: CANONICAL_FACILITIES.property.map((f) => ({
         '@type': 'LocationFeatureSpecification',

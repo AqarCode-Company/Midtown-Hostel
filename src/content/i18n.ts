@@ -3,8 +3,6 @@ import type { Locale } from './canonical.ts';
 export interface Dictionary {
   brand: {
     name: string;
-    shortTag: string;
-    address: string;
   };
   nav: {
     rooms: string;
@@ -104,7 +102,6 @@ export interface Dictionary {
     cardPropertyLabel: string;
     breakdownTitle: string;
     nightsLabel: string;
-    extrasLabel: string;
     taxesLabel: string;
     taxesUnconfigured: string;
     totalLabel: string;
@@ -216,8 +213,6 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
   en: {
     brand: {
       name: 'New Midtown',
-      shortTag: '8 Gawad Housny St, 4th floor · Abdeen, Cairo',
-      address: '8 Gawad Housny St, 4th floor, Abdeen, Cairo 11613, Egypt',
     },
     nav: {
       rooms: 'Rooms',
@@ -356,7 +351,6 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       cardPropertyLabel: 'Card at property (Visa / Mastercard / Maestro / JCB)',
       breakdownTitle: 'Price breakdown',
       nightsLabel: 'nights',
-      extrasLabel: 'Extras',
       taxesLabel: 'Taxes & fees',
       taxesUnconfigured: 'Confirmed at checkout (0% currently configured)',
       totalLabel: 'Total',
@@ -490,8 +484,6 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
   ar: {
     brand: {
       name: 'نيو ميدتاون',
-      shortTag: '٨ شارع جواد حسني، الدور الرابع · عابدين، القاهرة',
-      address: '٨ شارع جواد حسني، الدور الرابع، عابدين، القاهرة ١١٦١٣',
     },
     nav: {
       rooms: 'الأوض',
@@ -630,7 +622,6 @@ export const DICTIONARIES: Record<Locale, Dictionary> = {
       cardPropertyLabel: 'بطاقة في الاستقبال (فيزا / ماستركارد / مايسترو / JCB)',
       breakdownTitle: 'ملخص التكلفة',
       nightsLabel: 'ليالي',
-      extrasLabel: 'الإضافات',
       taxesLabel: 'الضرايب والرسوم',
       taxesUnconfigured: 'تتأكد عند الدفع (٠٪ مضبوط حاليًا)',
       totalLabel: 'الإجمالي',

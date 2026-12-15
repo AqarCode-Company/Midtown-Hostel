@@ -21,6 +21,7 @@ import { ImageSlot } from '../../components/ImageSlot.tsx';
 import { Reveal, StaggerGroup, StaggerItem } from '../../components/MotionPrimitives.tsx';
 import { NewMidtownMap } from '../../components/NewMidtownMap.tsx';
 import {
+  Card,
   Accordion,
   Alert,
   Button,
@@ -515,7 +516,7 @@ export const ContactView: React.FC = () => {
         </form>
 
         <div className="md:col-span-5 space-y-4">
-          <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+          <Card className="p-5 space-y-3">
             <a
               href={`https://wa.me/${CANONICAL_PROPERTY.whatsappDigits}`}
               target="_blank"
@@ -535,7 +536,7 @@ export const ContactView: React.FC = () => {
             <p className="text-xs text-muted-foreground pt-2 border-t border-border">
               {t.contact.noEmailNote}
             </p>
-          </div>
+          </Card>
           <div className="rounded-xl border border-border bg-card p-5 space-y-2">
             <p className="text-xs font-medium text-brass">
               {locale === 'ar' ? 'هل تبحث عن العنوان أو الأسئلة؟' : 'Looking for GPS or instant answers?'}

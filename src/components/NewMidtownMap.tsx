@@ -44,9 +44,9 @@ const NearbyPlaceMarker: React.FC<NearbyMarkerProps> = ({ place, selected, onSel
       }}
     >
       <Pin
-        background={selected ? '#A44D31' : '#8A6124'}
-        borderColor="#171512"
-        glyphColor="#F5F2EC"
+        background={selected ? MAP_COLORS.terracotta : MAP_COLORS.brass}
+        borderColor={MAP_COLORS.ink}
+        glyphColor={MAP_COLORS.sand}
         scale={selected ? 1.05 : 0.88}
       />
     </AdvancedMarker>
@@ -210,9 +210,9 @@ const MapViewportInner: React.FC<MapViewportProps> = ({
             }}
           >
             <Pin
-              background="#1E523F"
-              borderColor="#8A6124"
-              glyphColor="#F5F2EC"
+              background={MAP_COLORS.forest}
+              borderColor={MAP_COLORS.brass}
+              glyphColor={MAP_COLORS.sand}
               scale={1.15}
             />
           </AdvancedMarker>
@@ -356,6 +356,20 @@ export interface NewMidtownMapProps {
   showNearbyButton?: boolean;
   className?: string;
 }
+
+/**
+ * The Maps API needs literal colours; it cannot read the CSS custom properties the
+ * rest of the UI uses. These mirror the design tokens in index.css (--nm-ink,
+ * --nm-brass, --nm-sand) plus the terracotta used for a selected pin, and are
+ * defined once here so a palette change is a one-line edit.
+ */
+const MAP_COLORS = {
+  ink: '#171512', // --nm-ink
+  brass: '#8A6124', // --nm-brass
+  sand: '#F5F2EC', // light end of --nm-sand
+  forest: '#1E523F',
+  terracotta: '#A44D31',
+} as const;
 
 export const NewMidtownMap: React.FC<NewMidtownMapProps> = ({
   compact = false,

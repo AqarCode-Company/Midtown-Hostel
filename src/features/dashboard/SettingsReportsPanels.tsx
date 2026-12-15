@@ -3,6 +3,7 @@ import { MEDIA_SLOTS, OWNER_ONBOARDING_TODOS } from '../../content/canonical.ts'
 import { authFetch } from '../../lib/firebase.ts';
 import { formatEgp } from '../../domain/booking.ts';
 import {
+  Card,
   Button,
   Input,
   Progress,
@@ -17,7 +18,7 @@ export const MediaChecklistPanel: React.FC<{ locale: 'en' | 'ar' }> = ({ locale 
   const filledCount = MEDIA_SLOTS.filter((s) => s.src !== null).length;
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+      <Card className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-foreground">Appendix D Photo Slot Inventory</h2>
@@ -30,7 +31,7 @@ export const MediaChecklistPanel: React.FC<{ locale: 'en' | 'ar' }> = ({ locale 
           </span>
         </div>
         <Progress value={filledCount} max={MEDIA_SLOTS.length} />
-      </div>
+      </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {MEDIA_SLOTS.map((slot) => (
@@ -109,7 +110,7 @@ export const ReportsPanel: React.FC<{ data: DashboardOverview; locale?: 'en' | '
         />
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+      <Card className="p-5 space-y-3">
         <h3 className="text-sm font-semibold text-foreground">
           {isAr ? 'تفصيل وسائل الدفع' : 'Payment Channel Mix'}
         </h3>
@@ -126,7 +127,7 @@ export const ReportsPanel: React.FC<{ data: DashboardOverview; locale?: 'en' | '
             </div>
           ))}
         </div>
-      </div>
+      </Card>
 
       <div className="flex justify-end">
         <Button variant="outline" size="sm" onClick={exportCsv}>
@@ -271,7 +272,7 @@ export const SettingsConflictsPanel: React.FC<{
       </div>
 
       {/* Audit Log */}
-      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+      <Card className="p-5 space-y-3">
         <h3 className="text-sm font-semibold text-foreground">Recent Audit Log</h3>
         <div className="divide-y divide-border text-xs">
           {data.auditLogs.slice(0, 12).map((log) => (
@@ -288,7 +289,7 @@ export const SettingsConflictsPanel: React.FC<{
             </div>
           ))}
         </div>
-      </div>
+      </Card>
     </div>
   );
 };

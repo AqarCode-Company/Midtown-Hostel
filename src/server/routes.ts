@@ -42,7 +42,7 @@ import {
   retrieveXpayCheckoutSession,
   verifyXpayWebhook,
 } from '../domain/xpay.ts';
-import { CANONICAL_TOURS } from '../content/canonical.ts';
+import { CANONICAL_PROPERTY, CANONICAL_TOURS } from '../content/canonical.ts';
 import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth.ts';
 
 export const apiRouter = express.Router();
@@ -1183,8 +1183,8 @@ apiRouter.get('/reservations/:code/ics', guestLookupLimiter, async (req, res) =>
       `DTSTART;TZID=Africa/Cairo:${dtStart}`,
       `DTEND;TZID=Africa/Cairo:${dtEnd}`,
       `SUMMARY:New Midtown Cairo Stay (${reservation.code})`,
-      'LOCATION:8 Gawad Housny St\\, 4th floor\\, Abdeen\\, Cairo 11613\\, Egypt',
-      `DESCRIPTION:Booking code ${reservation.code}. Message WhatsApp +20 10 1709 2217 10 mins before arrival for luggage help.`,
+      `LOCATION:${CANONICAL_PROPERTY.addressEn.replace(/,/g, '\\,')}`,
+      `DESCRIPTION:Booking code ${reservation.code}. Message WhatsApp ${CANONICAL_PROPERTY.whatsapp} 10 mins before arrival for luggage help.`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');

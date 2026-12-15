@@ -16,6 +16,11 @@ export interface CanonicalProperty {
   addressEn: string; // B-12, B-25: 4th floor (5th European), Abdeen, Cairo 11613
   addressAr: string;
   postalCode: string; // B-6: 11613 (Trivago 00202 & Google 4280143 rejected)
+  streetEn: string; // first line of the address, for structured data
+  localityEn: string;
+  regionEn: string;
+  checkInTime: string; // mirrors the policy.checkIn setting default
+  checkOutTime: string; // mirrors the policy.checkOut setting default
   coordinates: { lat: number; lng: number };
   landline: string;
   whatsapp: string;
@@ -37,6 +42,11 @@ export const CANONICAL_PROPERTY: CanonicalProperty = {
   addressEn: '8 Gawad Housny St, 4th floor, Abdeen, Cairo 11613, Egypt',
   addressAr: '٨ شارع جواد حسني، الدور الرابع، عابدين، القاهرة ١١٦١٣',
   postalCode: '11613',
+  streetEn: '8 Gawad Housny St, 4th floor',
+  localityEn: 'Abdeen',
+  regionEn: 'Cairo',
+  checkInTime: '15:00',
+  checkOutTime: '11:00',
   coordinates: { lat: 30.0474282, lng: 31.2429489 },
   landline: '+20 2 2390 0304',
   whatsapp: '+20 10 1709 2217',
