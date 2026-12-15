@@ -24,8 +24,14 @@ export interface QuoteBreakdown {
   currency: 'EGP';
 }
 
+/** Longest stay the booking engine accepts. Longer requests are rejected, never truncated. */
+export const MAX_STAY_NIGHTS = 31;
+
 /**
  * Enumerates each calendar night [checkIn, checkOut) in YYYY-MM-DD format.
+ * Returns an empty array for malformed or non-positive ranges, and for stays
+ * longer than MAX_STAY_NIGHTS so callers can reject them explicitly instead of
+ * silently quoting a shorter stay than the guest asked for.
  */
 export function enumerateStayNights(checkIn: string, checkOut: string): string[] {
   const start = Date.parse(`${checkIn}T00:00:00Z`);
@@ -35,10 +41,48 @@ export function enumerateStayNights(checkIn: string, checkOut: string): string[]
   }
   const nights: string[] = [];
   const dayMs = 86_400_000;
-  for (let ts = start; ts < end && nights.length < 31; ts += dayMs) {
+  for (let ts = start; ts < end; ts += dayMs) {
+    if (nights.length >= MAX_STAY_NIGHTS) return [];
     nights.push(new Date(ts).toISOString().slice(0, 10));
   }
   return nights;
+}
+
+/**
+ * Resolves a wall-clock date/time in Africa/Cairo to a UTC epoch value.
+ * Egypt reintroduced daylight saving in 2023 (UTC+3 late April to late October),
+ * so the offset cannot be hardcoded to +02:00.
+ */
+export function cairoWallClockToUtcMs(date: string, time: string): number {
+  const [hours, minutes] = time.split(':').map((part) => Number(part));
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return Number.NaN;
+  const naiveUtc = Date.parse(`${date}T${time}:00Z`);
+  if (Number.isNaN(naiveUtc)) return Number.NaN;
+
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const wallClock = (utcMs: number) => {
+    const parts = formatter.formatToParts(new Date(utcMs));
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    const hour = get('hour') === '24' ? '00' : get('hour');
+    return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
+  };
+
+  const target = `${date}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  // Candidates cover standard time (+02:00) and daylight saving (+03:00).
+  for (const offsetHours of [2, 3]) {
+    const candidate = naiveUtc - offsetHours * 3_600_000;
+    if (wallClock(candidate) === target) return candidate;
+  }
+  return naiveUtc - 2 * 3_600_000;
 }
 
 /**
@@ -110,9 +154,12 @@ export function computeCancellationFeeMinor(params: {
   freeCancelHours: number;
   firstNightPiastres: number;
 }): { freeCancellation: boolean; feeMinor: number } {
-  // Africa/Cairo is UTC+2 (standard reference for edge policy check)
-  const checkInUtcMs = Date.parse(`${params.checkIn}T${params.checkInTime}:00+02:00`);
+  const checkInUtcMs = cairoWallClockToUtcMs(params.checkIn, params.checkInTime);
   const nowMs = Date.parse(params.nowUtcIso);
+  if (Number.isNaN(checkInUtcMs) || Number.isNaN(nowMs)) {
+    // Unknown check-in moment: charge the conservative fee rather than promising a free cancellation.
+    return { freeCancellation: false, feeMinor: params.firstNightPiastres };
+  }
   const hoursRemaining = (checkInUtcMs - nowMs) / 3_600_000;
   if (hoursRemaining >= params.freeCancelHours) {
     return { freeCancellation: true, feeMinor: 0 };

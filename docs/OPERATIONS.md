@@ -2,11 +2,11 @@
 
 ## Local setup
 
-1. Install Bun and Node.js 22 or newer.
-2. Install dependencies with `bun install`.
-3. Copy `.env.example` to `.env` and set database values.
-4. Provision the PostgreSQL schema before starting database-backed features. There is no checked-in migration command today.
-5. Configure Firebase client settings in `firebase-applet-config.json` for the intended Firebase project. Configure server-side Firebase Admin access with Application Default Credentials or the hosting platform’s workload identity. Do not commit service-account keys.
+1. Install Node.js 22 or newer (Bun also works).
+2. Install dependencies with `bun install` (or `npm install`).
+3. Copy `.env.example` to `.env` and set the database values.
+4. Create the schema with `bun run db:migrate` (applies `drizzle/*.sql`).
+5. Configure the Firebase project in `firebase-applet-config.json` (client) and give the server an Admin credential (see below). Do not commit service-account keys.
 6. Start the combined API and Vite development server with `bun run dev`.
 
 The server defaults to port `3000`; set `PORT` to override it. API calls are same-origin at `/api/v1`.
@@ -17,18 +17,24 @@ The server defaults to port `3000`; set `PORT` to override it. API calls are sam
 
 | Variable | Consumer | Required / behavior |
 | --- | --- | --- |
-| `SQL_HOST` | PostgreSQL pool and Drizzle config | Required for the API |
-| `SQL_USER` | PostgreSQL pool | Required for the API |
-| `SQL_PASSWORD` | PostgreSQL pool | Required for the API |
-| `SQL_DB_NAME` | PostgreSQL pool and Drizzle config | Required for the API |
-| `VITE_GOOGLE_MAPS_API_KEY` | Browser map component | Needed for Google Maps features; restrict this key by API and website origin |
+| `DATABASE_URL` | PostgreSQL pool and migrations | Alternative to the discrete `SQL_*` variables |
+| `SQL_HOST` / `SQL_USER` / `SQL_PASSWORD` / `SQL_DB_NAME` | PostgreSQL pool and migrations | Required when `DATABASE_URL` is not set |
+| `SQL_PORT` | PostgreSQL pool and migrations | Optional; defaults to `5432` |
+| `SQL_SSL` / `SQL_SSL_REJECT_UNAUTHORIZED` | PostgreSQL pool | TLS for managed PostgreSQL |
+| `SQL_ADMIN_USER` / `SQL_ADMIN_PASSWORD` | Migrations | Optional separate migration account; falls back to `SQL_USER` / `SQL_PASSWORD` |
+| `VITE_GOOGLE_MAPS_API_KEY` | Browser map component | Public browser key; restrict it by HTTP referrer and to the Maps JavaScript + Places APIs |
 | `PORT` | Express server | Optional; defaults to `3000` |
-| `SQL_ADMIN_USER` | Drizzle config | Used only by Drizzle Kit configuration, not the request pool |
-| `SQL_ADMIN_PASSWORD` | Drizzle config | Used only by Drizzle Kit configuration, not the request pool |
+| `NODE_ENV` | Server | `production` serves the built `dist/` instead of Vite middleware |
+| `INITIAL_OWNER_EMAIL` | Staff bootstrap | Defaults to `aqarcodecompany@gmail.com` |
+| `STAFF_ALLOWED_EMAILS` | Staff allowlist | Comma-separated additional staff addresses |
+| `PAYMOB_HMAC_SECRET` | Payment callback | Without it the callback refuses every request |
+| `SEED_DEMO_DATA` | Seed routine | Demo rows seed outside production by default |
 
-Firebase browser values are kept in `firebase-applet-config.json`. The Firebase Admin SDK verifies ID tokens using the server environment’s Application Default Credentials; configure identity with the cloud provider, not a committed credential file.
+`FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` provides the Firebase Admin credential. On Cloud Run, App Engine, and GCE, Application Default Credentials work with no variable at all.
 
-`.env.example` also contains placeholders for Gemini, payment, messaging, mail, and `APP_URL`. These variables are not currently consumed by the application code. Do not infer a working external integration from their presence.
+`FIREBASE_PROJECT_ID` overrides the project id in `firebase-applet-config.json` for the Admin SDK.
+
+`.env.example` also lists Gemini, WhatsApp, SMTP, and Paymob API/iframe placeholders. No code reads them yet; do not infer a working integration from their presence. `@google/genai` is not a dependency: there is no Gemini call anywhere in the codebase.
 
 ## Build and serve
 
@@ -37,29 +43,49 @@ bun run build
 NODE_ENV=production bun run start
 ```
 
-The build creates the static client in `dist/`. With `NODE_ENV=production`, `server.ts` serves those files through Express while continuing to mount the API. `bun run preview` runs Vite’s static preview server only; it is not a substitute for the Express production server when API functionality is required.
+The build creates the static client in `dist/`. With `NODE_ENV=production`, `server.ts` serves those files through Express (hashed assets are cached immutably, `index.html` and `sw.js` are revalidated) while continuing to mount the API. `bun run preview` runs Vite's static preview server only; it is not a substitute for the Express production server when API functionality is required.
 
-`bun run lint` runs `tsc --noEmit`. A dedicated automated test script is not currently configured.
+`bun run lint` runs `tsc --noEmit`. `bun run test` runs the dependency-free self-test (`scripts/selftest.ts`) covering stay nights, quoting, Cairo time handling, cancellation fees, and Paymob signature verification.
 
-## Database bootstrap and seed data
+## Database
 
-The API lazily calls `ensureSeeded()` on several first requests. It can insert canonical room types, physical room records, initial settings, and demo operations data when related tables are empty. This function assumes the tables already exist; it is not a schema migration and does not delete existing records.
+`src/db/schema.ts` is the source of truth for 11 tables: `users`, `room_types`, `rooms`, `inventory_days`, `reservations`, `payment_events`, `guest_requests`, `maintenance_tickets`, `contact_messages`, `settings`, `audit_logs`.
+
+```bash
+bun run db:generate   # after changing the schema: writes drizzle/NNNN_*.sql
+bun run db:migrate    # applies pending migrations to the configured database
+```
+
+`scripts/migrate.ts` applies migrations through `drizzle-orm`'s migrator over a normal `pg` connection, so it needs nothing beyond the app's own database credentials. `drizzle-kit migrate` is available too, but its schema introspection is sensitive to server version; prefer `db:migrate`.
+
+The API also lazily calls `ensureSeeded()` on several first requests. It inserts canonical room types, the eight physical rooms, and the Appendix B settings when those tables are empty. Demo reservations, a guest request, and a sample maintenance ticket are seeded only outside production, or when `SEED_DEMO_DATA=true` is set explicitly.
 
 Before production:
 
-- Provision and review the database schema using a controlled migration process.
-- Inspect and replace the demo reservation and other seed records as appropriate for the target database.
-- Back up the database before schema or seed changes.
+- Run `bun run db:migrate` as part of the deploy, before the new server starts.
+- Set `SEED_DEMO_DATA=false` so fake guests never appear in the live database.
+- Back up the database before schema changes.
 - Use a least-privilege runtime DB account separate from the schema administrator.
+
+## Google Maps
+
+The site works without a key: the location card falls back to an address panel with an "Open in Google Maps" link, and `gm_authFailure` is handled with a visible quota notice. To enable the interactive map, create a browser key in Google Cloud, enable **Maps JavaScript API** and **Places API**, and restrict the key to the production domains. Maps JavaScript requires billing to be enabled on the Google Cloud project.
+
+## Firebase
+
+- Client: `firebase-applet-config.json` (project id, API key, auth domain). Public by design.
+- Server: `firebase-admin` verifies ID tokens. Provide a service account through `FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or ADC.
+- Auth providers: the staff console signs in with Google (`signInWithPopup`), so the Google provider must be enabled in Firebase Authentication and the deployment host must be an authorized domain.
+- Firestore and Storage are not used by any code path.
 
 ## Before public launch
 
-- Set the correct Firebase project and verify that trusted staff can sign in. Review the current first-user `OWNER` bootstrap rule before enabling staff access on a production database.
+- Set the correct Firebase project and verify trusted staff can sign in. New staff are admitted only from `users`, `INITIAL_OWNER_EMAIL` (bootstrap), or `STAFF_ALLOWED_EMAILS` — check that list before going live.
+- Set room rates for every room type in the dashboard. Rooms without a rate refuse online holds (`RATE_NOT_CONFIGURED`) rather than quoting zero.
 - Restrict the Google Maps browser key to the production domain and only the APIs in use.
 - Confirm all room rates, policies, property facts, locale copy, media, and contact details with the owner; canonical defaults in `src/content/canonical.ts` are not a substitute for sign-off.
-- Do not treat reservation confirmation as a live payment. The current confirmation path uses a sandbox adapter.
-- Do not expose `/api/v1/payments/webhook/:provider` for real payment fulfillment: the current route does not validate provider signatures or independently verify amount/currency/state.
+- Online card payment stays disabled until `PAYMOB_HMAC_SECRET` is set and Paymob orders are created with `merchant_order_id` = reservation code. Until then guests book with "pay at the property".
 - Configure HTTPS, database backups, monitoring, and appropriate access to environment variables in the hosting platform.
-- Run `bun run lint` and `bun run build` before deployment.
+- Run `bun run lint`, `bun run test`, and `bun run build` before deployment.
 
-For route access and the exact current role matrix, see [API reference](API.md). For the software layers and data flow, see [Architecture](ARCHITECTURE.md).
+For route access and the exact role matrix, see [API reference](API.md). For the software layers and data flow, see [Architecture](ARCHITECTURE.md).

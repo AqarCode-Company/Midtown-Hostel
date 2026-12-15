@@ -201,8 +201,10 @@ export const Stepper: React.FC<{
                 : 'border-border bg-card/40 text-muted-foreground',
             )}
           >
-            <span className="ltr-digits me-1.5">0{stepNum}.</span>
-            <span>{label}</span>
+            <span className="flex items-start gap-1.5">
+              <span className="ltr-digits shrink-0">0{stepNum}.</span>
+              <span className="min-w-0">{label}</span>
+            </span>
           </button>
         </li>
       );

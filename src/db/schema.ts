@@ -9,6 +9,7 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -109,19 +110,27 @@ export const reservations = pgTable(
   (table) => [
     index('reservations_dates_idx').on(table.checkIn, table.checkOut),
     index('reservations_room_status_idx').on(table.roomTypeId, table.status),
+    // One hold per client retry: prevents duplicate holds from concurrent retries.
+    uniqueIndex('reservations_idempotency_key_idx')
+      .on(table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
   ],
 );
 
-export const paymentEvents = pgTable('payment_events', {
-  id: serial('id').primaryKey(),
-  idempotencyKey: text('idempotency_key').notNull().unique(),
-  reservationCode: text('reservation_code').notNull(),
-  provider: text('provider').notNull(),
-  status: text('status').notNull(),
-  amountMinor: integer('amount_minor').notNull(),
-  payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
-  receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const paymentEvents = pgTable(
+  'payment_events',
+  {
+    id: serial('id').primaryKey(),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    reservationCode: text('reservation_code').notNull(),
+    provider: text('provider').notNull(),
+    status: text('status').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('payment_events_reservation_idx').on(table.reservationCode)],
+);
 
 export const guestRequests = pgTable('guest_requests', {
   id: serial('id').primaryKey(),

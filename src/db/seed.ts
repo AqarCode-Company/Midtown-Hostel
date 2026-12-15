@@ -97,13 +97,20 @@ async function runSeed(): Promise<void> {
     }
   }
 
-  // Seed 1 demo reservation (NM2026 / Hassan) if reservations table is empty so Guest App & Dashboard are testable immediately
+  // Seed demo rows (NM2026 / Hassan + NM1048 / Weber, one guest request, one ticket)
+  // so the Guest App and Dashboard are testable immediately. Never in production
+  // unless SEED_DEMO_DATA=true is set explicitly: fake guests must not appear in a
+  // live property's database.
+  const seedDemoData = process.env['SEED_DEMO_DATA']
+    ? process.env['SEED_DEMO_DATA'] === 'true'
+    : process.env['NODE_ENV'] !== 'production';
+
   const existingRes = await db
     .select({ id: reservations.id })
     .from(reservations)
     .limit(1);
 
-  if (existingRes.length === 0) {
+  if (existingRes.length === 0 && seedDemoData) {
     const doubleId = typeMap.get('deluxe-double-room-with-balcony');
     const singleId = typeMap.get('budget-single-room');
     if (doubleId) {

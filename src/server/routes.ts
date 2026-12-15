@@ -1,8 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { and, desc, eq, gt, gte, lt, lte, ne, or, sql } from 'drizzle-orm';
-import rateLimit from 'express-rate-limit';
-import { db } from '../db/index.ts';
+import { rateLimit } from 'express-rate-limit';
+import { db, missingDatabaseEnv } from '../db/index.ts';
 import { ensureSeeded } from '../db/seed.ts';
 import {
   auditLogs,
@@ -32,7 +32,9 @@ import {
   computeCancellationFeeMinor,
   computeStayQuote,
   enumerateStayNights,
+  MAX_STAY_NIGHTS,
 } from '../domain/booking.ts';
+import { parsePaymobCallback, verifyPaymobHmac } from '../domain/paymob.ts';
 import { CANONICAL_TOURS } from '../content/canonical.ts';
 import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth.ts';
 
@@ -46,14 +48,82 @@ const bookingLookupLimiter = rateLimit({
   message: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please wait a minute.' } },
 });
 
+/** Tighter limiter for endpoints that accept a booking code and a surname. */
+const guestLookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please wait a few minutes.' } },
+});
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isDateString(value: unknown): value is string {
+  if (typeof value !== 'string' || !DATE_PATTERN.test(value)) return false;
+  return !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+}
+
+function parsePositiveInt(value: unknown, fallback: number): number | null {
+  if (value === undefined || value === null || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** Route params that must be a positive integer id. */
+function parseRouteId(value: string | string[] | undefined): number | null {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+/** Postgres unique_violation. */
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    ((error as { code?: string }).code === '23505' ||
+      (error as { cause?: { code?: string } }).cause?.code === '23505')
+  );
+}
+
+/**
+ * Reservation codes are shown to guests and typed into the guest app, so they use
+ * six digits (900k values) rather than four, and are checked against existing rows.
+ */
+async function allocateReservationCode(executor: {
+  select: typeof db.select;
+}): Promise<string> {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const candidate = `NM${crypto.randomInt(100_000, 1_000_000)}`;
+    const clash = await executor
+      .select({ id: reservations.id })
+      .from(reservations)
+      .where(eq(reservations.code, candidate))
+      .limit(1);
+    if (clash.length === 0) return candidate;
+  }
+  throw new Error('Could not allocate a unique reservation code.');
+}
+
 const EXTRAS_CATALOG: Record<string, { label: string; priceMinor: number }> = {
   airport_transfer: { label: 'Airport transfer (quoted via WhatsApp)', priceMinor: 0 },
   late_checkout: { label: 'Late check-out request', priceMinor: 0 },
   breakfast_early: { label: 'Early breakfast-to-go box (included)', priceMinor: 0 },
 };
 
-async function getSettingValue<T>(key: string, fallback: T): Promise<T> {
-  const row = await db.select().from(settings).where(eq(settings.key, key)).limit(1);
+async function getSettingValue<T>(
+  key: string,
+  fallback: T,
+  executor: { select: typeof db.select } = db,
+): Promise<T> {
+  const row = await executor.select().from(settings).where(eq(settings.key, key)).limit(1);
   if (row[0] && row[0].value !== undefined && row[0].value !== null) {
     return row[0].value as T;
   }
@@ -139,6 +209,19 @@ async function computeRoomAvailability(params: {
 
 // Health endpoint (lazy DB check only when hit, never on module load)
 apiRouter.get('/health', async (_req, res) => {
+  const missing = missingDatabaseEnv();
+  if (missing.length > 0) {
+    res.status(503).json({
+      status: 'error',
+      service: 'new-midtown-api',
+      error: {
+        code: 'DB_NOT_CONFIGURED',
+        message: `Missing database configuration: ${missing.join(', ')}.`,
+      },
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
   try {
     await ensureSeeded();
     res.json({ status: 'ok', service: 'new-midtown-api', timestamp: new Date().toISOString() });
@@ -190,13 +273,35 @@ apiRouter.get('/availability', async (req, res) => {
     await ensureSeeded();
     const from = typeof req.query.from === 'string' ? req.query.from : '';
     const to = typeof req.query.to === 'string' ? req.query.to : '';
-    const adults = Number(req.query.adults ?? 1);
-    const children = Number(req.query.children ?? 0);
+    const adults = parsePositiveInt(req.query.adults, 1);
+    const children = parsePositiveInt(req.query.children, 0);
+
+    if (!isDateString(from) || !isDateString(to) || adults === null || children === null) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_PARAMETERS',
+          message: 'Provide from and to as YYYY-MM-DD dates, and adults/children as whole numbers.',
+        },
+      });
+      return;
+    }
+    if (adults < 1 || adults > 8 || children > 8) {
+      res.status(400).json({
+        error: { code: 'INVALID_PARAMETERS', message: 'Party size must be between 1 and 8 guests.' },
+      });
+      return;
+    }
+
     const totalGuests = adults + children;
 
     const nights = enumerateStayNights(from, to);
     if (nights.length === 0) {
-      res.status(400).json({ error: { code: 'INVALID_DATES', message: 'Check-out must be after check-in.' } });
+      res.status(400).json({
+        error: {
+          code: 'INVALID_DATES',
+          message: `Check-out must be after check-in, and stays are limited to ${MAX_STAY_NIGHTS} nights.`,
+        },
+      });
       return;
     }
 
@@ -229,6 +334,7 @@ apiRouter.get('/tours', (_req, res) => {
 });
 
 apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
+  let idempotencyKeyForRequest: string | null = null;
   try {
     await ensureSeeded();
     const parsed = CreateHoldSchema.safeParse(req.body);
@@ -242,11 +348,17 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
     const input = parsed.data;
     const nights = enumerateStayNights(input.checkIn, input.checkOut);
     if (nights.length === 0) {
-      res.status(400).json({ error: { code: 'INVALID_DATES', message: 'Check-out must be after check-in.' } });
+      res.status(400).json({
+        error: {
+          code: 'INVALID_DATES',
+          message: `Check-out must be after check-in, and stays are limited to ${MAX_STAY_NIGHTS} nights.`,
+        },
+      });
       return;
     }
 
     const idempotencyHeader = req.header('Idempotency-Key')?.trim() || null;
+    idempotencyKeyForRequest = idempotencyHeader;
     if (idempotencyHeader) {
       const existingByIdem = await db
         .select()
@@ -254,7 +366,7 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
         .where(eq(reservations.idempotencyKey, idempotencyHeader))
         .limit(1);
       if (existingByIdem[0]) {
-        res.status(200).json({ reservation: existingByIdem[0] });
+        res.status(200).json({ reservation: existingByIdem[0], idempotentReplay: true });
         return;
       }
     }
@@ -322,8 +434,8 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
         );
       const overrideMap = new Map(overrides.map((o) => [o.date, o]));
 
-      const taxPercent = Number(await getSettingValue('rates.taxPercent', 0)) || 0;
-      const depositPercent = Number(await getSettingValue('rates.depositPercent', 30)) || 30;
+      const taxPercent = Number(await getSettingValue('rates.taxPercent', 0, tx)) || 0;
+      const depositPercent = Number(await getSettingValue('rates.depositPercent', 30, tx)) || 30;
 
       const quote = computeStayQuote({
         nights: nights.map((date) => {
@@ -346,8 +458,12 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
       if (!quote.available) {
         return { error: 'NO_AVAILABILITY' as const };
       }
+      if (!quote.rateConfigured) {
+        // Refuse to hold a stay we cannot price: a null rate would quote 0 EGP.
+        return { error: 'RATE_NOT_CONFIGURED' as const };
+      }
 
-      const code = `NM${crypto.randomInt(1000, 9999)}`;
+      const code = await allocateReservationCode(tx);
       const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
       const avgNightly = quote.nights > 0 ? Math.round(quote.nightlySubtotalPiastres / quote.nights) : 0;
 
@@ -388,6 +504,15 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
     });
 
     if ('error' in created) {
+      if (created.error === 'RATE_NOT_CONFIGURED') {
+        res.status(409).json({
+          error: {
+            code: 'RATE_NOT_CONFIGURED',
+            message: 'Online booking is not open yet for this room. Please contact the property.',
+          },
+        });
+        return;
+      }
       res.status(409).json({
         error: { code: 'NO_AVAILABILITY', message: 'Selected dates are no longer available for this room.' },
       });
@@ -396,6 +521,19 @@ apiRouter.post('/reservations', bookingLookupLimiter, async (req, res) => {
 
     res.status(201).json({ reservation: created.reservation });
   } catch (error) {
+    // Two concurrent retries with the same Idempotency-Key: the unique index rejects
+    // the loser, which should receive the winner's reservation rather than a 500.
+    if (idempotencyKeyForRequest && isUniqueViolation(error)) {
+      const existing = await db
+        .select()
+        .from(reservations)
+        .where(eq(reservations.idempotencyKey, idempotencyKeyForRequest))
+        .limit(1);
+      if (existing[0]) {
+        res.status(200).json({ reservation: existing[0], idempotentReplay: true });
+        return;
+      }
+    }
     console.error('Create hold failed:', error);
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Could not hold reservation.' } });
   }
@@ -442,9 +580,51 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
       return;
     }
 
-    const amountPaid = provider === 'PAYMOB' ? reservation.depositMinor : 0;
-    const paymentStatus =
-      provider === 'PAYMOB' && reservation.depositMinor > 0 ? 'DEPOSIT_PAID' : 'UNPAID';
+    if (reservation.status !== 'HELD') {
+      res.json({ reservation, idempotentReplay: true });
+      return;
+    }
+
+    const expectedAmount = reservation.depositMinor > 0 ? reservation.depositMinor : reservation.totalMinor;
+
+    let paymentStatus: 'UNPAID' | 'DEPOSIT_PAID' | 'PAID';
+    let amountPaid = 0;
+    let payload: Record<string, unknown>;
+
+    if (provider === 'PAYMOB') {
+      // Card payments are only honoured once the signed provider callback has
+      // recorded a paid event for this reservation. This endpoint never invents one.
+      const paidEvents = await db
+        .select()
+        .from(paymentEvents)
+        .where(
+          and(
+            eq(paymentEvents.reservationCode, code),
+            eq(paymentEvents.provider, 'PAYMOB'),
+            eq(paymentEvents.status, 'PAID'),
+          ),
+        );
+      const verified = paidEvents.find((event) => event.amountMinor >= expectedAmount);
+
+      if (!verified) {
+        res.status(409).json({
+          error: {
+            code: 'PAYMENT_NOT_VERIFIED',
+            message:
+              'Card payment has not been received for this booking. Pay at the property, or contact us to complete the payment.',
+          },
+        });
+        return;
+      }
+
+      amountPaid = verified.amountMinor;
+      paymentStatus = verified.amountMinor >= reservation.totalMinor ? 'PAID' : 'DEPOSIT_PAID';
+      payload = { mode: 'verified_provider_callback', providerEventId: verified.id };
+    } else {
+      // Pay at the property: nothing was charged, so nothing is marked as paid.
+      paymentStatus = 'UNPAID';
+      payload = { mode: 'offline_payment_selected' };
+    }
 
     const updated = await db.transaction(async (tx) => {
       await tx.insert(paymentEvents).values({
@@ -453,7 +633,7 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
         provider,
         status: paymentStatus,
         amountMinor: amountPaid,
-        payload: { mode: 'sandbox_adapter' },
+        payload,
       });
 
       const resRows = await tx
@@ -477,20 +657,65 @@ apiRouter.post('/reservations/:code/confirm', bookingLookupLimiter, async (req, 
   }
 });
 
+/**
+ * Paymob transaction callback.
+ *
+ * Verification is fail-closed:
+ *   - no PAYMOB_HMAC_SECRET configured  -> 503, nothing is recorded
+ *   - missing or wrong HMAC signature   -> 401, nothing is recorded
+ *   - unknown reservation               -> 404, nothing is recorded
+ *   - amount does not match the booking -> 409, event stored for review, booking untouched
+ * Only a signed callback whose amount matches the booking confirms the reservation.
+ *
+ * Paymob must create the order with `merchant_order_id` set to the reservation code.
+ */
 apiRouter.post('/payments/webhook/:provider', async (req, res) => {
   try {
     await ensureSeeded();
-    const provider = String(req.params.provider ?? 'paymob').toUpperCase();
-    const idempotencyKey =
-      req.header('Idempotency-Key') || String(req.body?.idempotencyKey ?? '');
-    const reservationCode = String(req.body?.reservationCode ?? '').toUpperCase();
-    const amountMinor = Number(req.body?.amountMinor ?? 0);
-
-    if (!idempotencyKey || !reservationCode) {
-      res.status(400).json({ error: { code: 'INVALID_WEBHOOK', message: 'Missing webhook fields.' } });
+    const provider = String(req.params.provider ?? '').toUpperCase();
+    if (provider !== 'PAYMOB') {
+      res.status(404).json({
+        error: { code: 'UNKNOWN_PROVIDER', message: 'Unsupported payment provider.' },
+      });
       return;
     }
 
+    const secret = process.env['PAYMOB_HMAC_SECRET']?.trim();
+    if (!secret) {
+      console.error(
+        '[payments] Rejected a Paymob callback because PAYMOB_HMAC_SECRET is not configured. ' +
+          'Set it from the Paymob dashboard before enabling online payments.',
+      );
+      res.status(503).json({
+        error: {
+          code: 'PAYMENTS_NOT_CONFIGURED',
+          message: 'Online payments are not configured on this deployment.',
+        },
+      });
+      return;
+    }
+
+    const signature =
+      (typeof req.query.hmac === 'string' ? req.query.hmac : '') ||
+      (typeof req.header('x-paymob-hmac') === 'string' ? (req.header('x-paymob-hmac') as string) : '');
+
+    const callback = parsePaymobCallback(req.body);
+    if (!callback) {
+      res.status(400).json({
+        error: { code: 'INVALID_WEBHOOK', message: 'Unrecognised payment callback payload.' },
+      });
+      return;
+    }
+
+    if (!signature || !verifyPaymobHmac(callback.transaction, signature, secret)) {
+      console.warn('[payments] Paymob callback rejected: HMAC signature did not verify.');
+      res.status(401).json({
+        error: { code: 'INVALID_SIGNATURE', message: 'Payment callback signature did not verify.' },
+      });
+      return;
+    }
+
+    const idempotencyKey = `paymob:${callback.transactionId}`;
     const existing = await db
       .select()
       .from(paymentEvents)
@@ -501,23 +726,88 @@ apiRouter.post('/payments/webhook/:provider', async (req, res) => {
       return;
     }
 
+    const rows = await db
+      .select()
+      .from(reservations)
+      .where(eq(reservations.code, callback.reservationCode))
+      .limit(1);
+    const reservation = rows[0];
+    if (!reservation) {
+      console.warn(
+        `[payments] Paymob callback for unknown order ${callback.reservationCode} (txn ${callback.transactionId}).`,
+      );
+      res.status(404).json({ error: { code: 'UNKNOWN_ORDER', message: 'Unknown reservation code.' } });
+      return;
+    }
+
+    const storedPayload = {
+      provider: 'PAYMOB',
+      transactionId: callback.transactionId,
+      success: callback.success,
+      currency: callback.currency,
+      amountCents: callback.amountCents,
+      verifiedSignature: true,
+    };
+
+    if (!callback.success) {
+      await db.insert(paymentEvents).values({
+        idempotencyKey,
+        reservationCode: callback.reservationCode,
+        provider: 'PAYMOB',
+        status: 'FAILED',
+        amountMinor: callback.amountCents,
+        payload: storedPayload,
+      });
+      res.json({ received: true, status: 'FAILED' });
+      return;
+    }
+
+    const expectedAmount =
+      reservation.depositMinor > 0 ? reservation.depositMinor : reservation.totalMinor;
+
+    if (callback.amountCents !== expectedAmount) {
+      console.warn(
+        `[payments] Amount mismatch for ${callback.reservationCode}: paid ${callback.amountCents}, expected ${expectedAmount}.`,
+      );
+      await db.insert(paymentEvents).values({
+        idempotencyKey,
+        reservationCode: callback.reservationCode,
+        provider: 'PAYMOB',
+        status: 'AMOUNT_MISMATCH',
+        amountMinor: callback.amountCents,
+        payload: { ...storedPayload, expectedAmountMinor: expectedAmount },
+      });
+      res.status(409).json({
+        error: { code: 'AMOUNT_MISMATCH', message: 'Paid amount does not match the booking.' },
+      });
+      return;
+    }
+
+    const paymentStatus =
+      callback.amountCents >= reservation.totalMinor ? 'PAID' : 'DEPOSIT_PAID';
+
     await db.transaction(async (tx) => {
       await tx.insert(paymentEvents).values({
         idempotencyKey,
-        reservationCode,
-        provider,
+        reservationCode: callback.reservationCode,
+        provider: 'PAYMOB',
         status: 'PAID',
-        amountMinor,
-        payload: typeof req.body === 'object' && req.body ? req.body : {},
+        amountMinor: callback.amountCents,
+        payload: storedPayload,
       });
 
       await tx
         .update(reservations)
-        .set({ status: 'CONFIRMED', paymentStatus: 'DEPOSIT_PAID', expiresAt: null })
-        .where(eq(reservations.code, reservationCode));
+        .set({
+          status: 'CONFIRMED',
+          paymentMethod: 'PAYMOB',
+          paymentStatus,
+          expiresAt: null,
+        })
+        .where(eq(reservations.id, reservation.id));
     });
 
-    res.json({ received: true, idempotentReplay: false });
+    res.json({ received: true, idempotentReplay: false, status: paymentStatus });
   } catch (error) {
     console.error('Webhook failed:', error);
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Webhook error.' } });
@@ -541,7 +831,7 @@ apiRouter.post('/contact', bookingLookupLimiter, async (req, res) => {
 });
 
 // Guest App (code + surname verification, no enumeration)
-apiRouter.post('/guest-app/session', bookingLookupLimiter, async (req, res) => {
+apiRouter.post('/guest-app/session', guestLookupLimiter, async (req, res) => {
   try {
     await ensureSeeded();
     const parsed = GuestLookupSchema.safeParse(req.body);
@@ -559,7 +849,7 @@ apiRouter.post('/guest-app/session', bookingLookupLimiter, async (req, res) => {
       .limit(1);
 
     const reservation = rows[0];
-    if (!reservation || reservation.guestLastName.toLowerCase() !== surname) {
+    if (!reservation || !constantTimeEquals(reservation.guestLastName.toLowerCase(), surname)) {
       res.status(404).json({
         error: { code: 'STAY_NOT_FOUND', message: 'No matching stay found for that code and surname.' },
       });
@@ -596,7 +886,7 @@ apiRouter.post('/guest-app/session', bookingLookupLimiter, async (req, res) => {
   }
 });
 
-apiRouter.post('/guest-app/requests', bookingLookupLimiter, async (req, res) => {
+apiRouter.post('/guest-app/requests', guestLookupLimiter, async (req, res) => {
   try {
     await ensureSeeded();
     const parsed = GuestRequestSchema.safeParse(req.body);
@@ -607,7 +897,7 @@ apiRouter.post('/guest-app/requests', bookingLookupLimiter, async (req, res) => 
     const code = parsed.data.code.toUpperCase();
     const rows = await db.select().from(reservations).where(eq(reservations.code, code)).limit(1);
     const reservation = rows[0];
-    if (!reservation || reservation.guestLastName.toLowerCase() !== parsed.data.lastName.toLowerCase()) {
+    if (!reservation || !constantTimeEquals(reservation.guestLastName.toLowerCase(), parsed.data.lastName.toLowerCase())) {
       res.status(404).json({ error: { code: 'STAY_NOT_FOUND', message: 'Reservation verification failed.' } });
       return;
     }
@@ -649,14 +939,24 @@ apiRouter.post('/guest-app/requests', bookingLookupLimiter, async (req, res) => 
 });
 
 // .ics calendar download for confirmed reservations
-apiRouter.get('/reservations/:code/ics', bookingLookupLimiter, async (req, res) => {
+apiRouter.get('/reservations/:code/ics', guestLookupLimiter, async (req, res) => {
   try {
     await ensureSeeded();
     const code = String(req.params.code ?? '').toUpperCase();
-    const lastName = typeof req.query.lastName === 'string' ? req.query.lastName.toLowerCase() : '';
+    const lastName = typeof req.query.lastName === 'string' ? req.query.lastName.trim().toLowerCase() : '';
+
+    if (!lastName) {
+      // Without the surname this endpoint would let anyone enumerate booking codes
+      // and read stay dates, so it refuses the request instead of answering 404/200.
+      res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Booking code and surname are both required.' },
+      });
+      return;
+    }
+
     const rows = await db.select().from(reservations).where(eq(reservations.code, code)).limit(1);
     const reservation = rows[0];
-    if (!reservation || (lastName && reservation.guestLastName.toLowerCase() !== lastName)) {
+    if (!reservation || !constantTimeEquals(reservation.guestLastName.toLowerCase(), lastName)) {
       res.status(404).send('Not found');
       return;
     }
@@ -893,13 +1193,21 @@ apiRouter.patch(
   requireRole(['OWNER', 'MANAGER', 'RECEPTION', 'HOUSEKEEPING']),
   async (req: AuthRequest, res) => {
     try {
-      const id = Number(req.params.id);
+      const id = parseRouteId(req.params.id);
+      if (id === null) {
+        res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid room id.' } });
+        return;
+      }
       const status = String(req.body?.status ?? '');
       if (!['CLEAN', 'DIRTY', 'INSPECT', 'OOO'].includes(status)) {
         res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid room status.' } });
         return;
       }
       const updated = await db.update(rooms).set({ status }).where(eq(rooms.id, id)).returning();
+      if (!updated[0]) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Room not found.' } });
+        return;
+      }
       res.json({ room: updated[0] });
     } catch (error) {
       console.error('Room status update failed:', error);
@@ -914,7 +1222,11 @@ apiRouter.patch(
   requireRole(['OWNER', 'MANAGER', 'RECEPTION', 'HOUSEKEEPING']),
   async (req: AuthRequest, res) => {
     try {
-      const id = Number(req.params.id);
+      const id = parseRouteId(req.params.id);
+      if (id === null) {
+        res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request id.' } });
+        return;
+      }
       const parsed = UpdateRequestStatusSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid status.' } });
@@ -928,6 +1240,10 @@ apiRouter.patch(
         })
         .where(eq(guestRequests.id, id))
         .returning();
+      if (!updated[0]) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Request not found.' } });
+        return;
+      }
       res.json({ request: updated[0] });
     } catch (error) {
       console.error('Request status update failed:', error);
@@ -962,7 +1278,11 @@ apiRouter.patch(
   requireRole(['OWNER', 'MANAGER', 'RECEPTION', 'HOUSEKEEPING']),
   async (req: AuthRequest, res) => {
     try {
-      const id = Number(req.params.id);
+      const id = parseRouteId(req.params.id);
+      if (id === null) {
+        res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid ticket id.' } });
+        return;
+      }
       const status = String(req.body?.status ?? '');
       if (!['OPEN', 'IN_PROGRESS', 'RESOLVED'].includes(status)) {
         res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid status.' } });
@@ -973,6 +1293,10 @@ apiRouter.patch(
         .set({ status })
         .where(eq(maintenanceTickets.id, id))
         .returning();
+      if (!updated[0]) {
+        res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ticket not found.' } });
+        return;
+      }
       res.json({ ticket: updated[0] });
     } catch (error) {
       console.error('Maintenance update failed:', error);
@@ -1003,6 +1327,13 @@ apiRouter.put(
         })
         .where(eq(settings.key, key))
         .returning();
+
+      if (!updated[0]) {
+        res.status(404).json({
+          error: { code: 'NOT_FOUND', message: `No setting named ${key}. Settings are created by the seed routine.` },
+        });
+        return;
+      }
 
       await db.insert(auditLogs).values({
         actorEmail: req.staffUser?.email ?? 'owner',
