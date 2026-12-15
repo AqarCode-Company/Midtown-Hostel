@@ -56,7 +56,7 @@ Staff admission is implemented in `src/middleware/auth.ts`. A verified Firebase 
 
 Vite PWA integration generates the manifest and service worker. The runtime cache includes selected read endpoints (`rooms`, `content`, and guest stay data) as declared in `vite.config.ts`; dynamic API routes still depend on the server and database when online.
 
-Google Maps uses the browser variable `VITE_GOOGLE_MAPS_API_KEY`. Firebase browser configuration is read from `firebase-applet-config.json`; server-side token verification uses Firebase Admin / Application Default Credentials.
+Google Maps uses the browser variable `VITE_GOOGLE_MAPS_API_KEY`. Firebase browser configuration is read from `firebase-client-config.json`; server-side token verification uses Firebase Admin / Application Default Credentials.
 
 ## Payment path
 
@@ -66,5 +66,5 @@ Card payments are verified, not asserted. `POST /payments/webhook/paymob` recomp
 
 - Paymob order creation is not implemented: the callback is matched on `order.merchant_order_id`, so orders must be created with the reservation code there before card payment can complete end to end.
 - Guest lookup is based on a booking code and surname and is rate limited; it is not a durable authenticated guest session.
-- Content Security Policy is disabled in Helmet (the AI Studio preview runs in an iframe and the Maps loader needs inline script); tighten it for a production deployment.
+- Content Security Policy is disabled in Helmet because the Maps loader needs inline script; tighten it for a production deployment.
 - Images referenced from `src/content/canonical.ts` use `/src/assets/...` URLs that a build plugin copies into `dist/`; they are not hashed or optimised by Vite.

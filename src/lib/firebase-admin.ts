@@ -1,4 +1,4 @@
-import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import firebaseConfig from '../../firebase-client-config.json' with { type: 'json' };
 
 /**
  * Server-side Firebase Admin setup.
@@ -12,7 +12,7 @@ import firebaseConfig from '../../firebase-applet-config.json' with { type: 'jso
  *   Application Default Credentials
  *                                  automatic on Cloud Run / GCE / App Engine
  *
- * FIREBASE_PROJECT_ID overrides the project id from firebase-applet-config.json.
+ * FIREBASE_PROJECT_ID overrides the project id from firebase-client-config.json.
  *
  * The SDK is imported on first use rather than at module load: on a serverless
  * host the entry point is evaluated for every cold start, and pulling in the

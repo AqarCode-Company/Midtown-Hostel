@@ -58,11 +58,11 @@ Copy `.env.example` to `.env` and configure the values your environment needs. `
 | `PAYMOB_HMAC_SECRET` | Online card payments | Without it the payment callback refuses every request (503) |
 | `PORT` | Custom server port | Defaults to `3000` |
 
-`firebase-applet-config.json` contains the Firebase **client** configuration used by the browser. It is public by design; it is not a substitute for the server-side Admin credential.
+`firebase-client-config.json` contains the Firebase **client** configuration used by the browser. It is public by design; it is not a substitute for the server-side Admin credential.
 
 Build-time vs runtime: only `VITE_GOOGLE_MAPS_API_KEY` is build-time. Vite inlines it into the browser bundle, so it must be present when `bun run build` runs and changing it requires a rebuild. Every other variable is read by the server at runtime and can be changed without rebuilding.
 
-Gemini, WhatsApp, and SMTP variables exist in `.env.example` but no code reads them yet. Review [Operations and deployment](docs/OPERATIONS.md) before exposing this app to real guests.
+WhatsApp and SMTP variables exist in `.env.example` but no code reads them yet. Review [Operations and deployment](docs/OPERATIONS.md) before exposing this app to real guests.
 
 ## Common commands
 

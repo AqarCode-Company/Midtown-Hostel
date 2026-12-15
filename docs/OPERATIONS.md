@@ -6,7 +6,7 @@
 2. Install dependencies with `bun install` (or `npm install`).
 3. Copy `.env.example` to `.env` and set the database values.
 4. Create the schema with `bun run db:migrate` (applies `drizzle/*.sql`).
-5. Configure the Firebase project in `firebase-applet-config.json` (client) and give the server an Admin credential (see below). Do not commit service-account keys.
+5. Configure the Firebase project in `firebase-client-config.json` (client) and give the server an Admin credential (see below). Do not commit service-account keys.
 6. Start the combined API and Vite development server with `bun run dev`.
 
 The server defaults to port `3000`; set `PORT` to override it. API calls are same-origin at `/api/v1`.
@@ -32,9 +32,9 @@ The server defaults to port `3000`; set `PORT` to override it. API calls are sam
 
 `FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` provides the Firebase Admin credential. On Cloud Run, App Engine, and GCE, Application Default Credentials work with no variable at all.
 
-`FIREBASE_PROJECT_ID` overrides the project id in `firebase-applet-config.json` for the Admin SDK.
+`FIREBASE_PROJECT_ID` overrides the project id in `firebase-client-config.json` for the Admin SDK.
 
-`.env.example` also lists Gemini, WhatsApp, SMTP, and Paymob API/iframe placeholders. No code reads them yet; do not infer a working integration from their presence. `@google/genai` is not a dependency: there is no Gemini call anywhere in the codebase.
+`.env.example` also lists WhatsApp, SMTP and Paymob API/iframe placeholders. No code reads them yet; do not infer a working integration from their presence.
 
 ## Build and serve
 
@@ -73,7 +73,7 @@ The site works without a key: the location card falls back to an address panel w
 
 ## Firebase
 
-- Client: `firebase-applet-config.json` (project id, API key, auth domain). Public by design.
+- Client: `firebase-client-config.json` (project id, API key, auth domain). Public by design.
 - Server: `firebase-admin` verifies ID tokens. Provide a service account through `FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or ADC.
 - Auth providers: the staff console signs in with Google (`signInWithPopup`), so the Google provider must be enabled in Firebase Authentication and the deployment host must be an authorized domain.
 - Firestore and Storage are not used by any code path.

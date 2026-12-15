@@ -20,7 +20,7 @@ export function createApp(): express.Express {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
-      frameguard: false, // AI Studio preview runs inside an iframe
+      frameguard: false, // the app is also embedded as a preview inside partner dashboards
     }),
   );
 
