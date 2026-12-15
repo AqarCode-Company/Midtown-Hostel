@@ -1,6 +1,0 @@
-{
-  "name": "New Midtown — Downtown Cairo",
-  "description": "Independent boutique hostel & guesthouse at 8 Gawad Housny St, Abdeen, Cairo. Direct booking engine, guest PWA, and operations console.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
