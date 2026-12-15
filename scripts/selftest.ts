@@ -141,6 +141,50 @@ check('late cancellation charges the first night', () => {
   assert.equal(result.feeMinor, 100000);
 });
 
+// Cairo runs UTC+3 in summer (EEST) and UTC+2 in winter (EET). A check-in at
+// 15:00 local is 12:00Z in July and 13:00Z in December, so the same "hours
+// remaining" boundary lands on different UTC instants. These two cases pin the
+// summer side so a DST regression cannot slip through.
+check('summer check-in converts from UTC+3 and charges one night inside the window', () => {
+  const result = computeCancellationFeeMinor({
+    checkIn: '2027-07-15',
+    checkInTime: '15:00',
+    nowUtcIso: '2027-07-15T11:00:00.000Z', // 14:00 Cairo, one hour before check-in
+    freeCancelHours: 24,
+    firstNightPiastres: 200000,
+  });
+  assert.equal(result.freeCancellation, false);
+  assert.equal(result.feeMinor, 200000);
+});
+
+check('summer check-in is free outside the window, and the boundary is measured in Cairo time', () => {
+  const free = computeCancellationFeeMinor({
+    checkIn: '2027-07-15',
+    checkInTime: '15:00',
+    nowUtcIso: '2027-07-14T11:00:00.000Z', // 25 hours before 15:00 Cairo
+    freeCancelHours: 24,
+    firstNightPiastres: 200000,
+  });
+  assert.equal(free.freeCancellation, true);
+  // 23 hours before check-in: just inside the window, so the night is charged.
+  const charged = computeCancellationFeeMinor({
+    checkIn: '2027-07-15',
+    checkInTime: '15:00',
+    nowUtcIso: '2027-07-14T13:00:00.000Z',
+    freeCancelHours: 24,
+    firstNightPiastres: 200000,
+  });
+  assert.equal(charged.freeCancellation, false);
+  assert.equal(charged.feeMinor, 200000);
+});
+
+check('winter check-in converts from UTC+2, so the same wall clock is a different instant', () => {
+  const summer = cairoWallClockToUtcMs('2027-07-15', '15:00');
+  const winter = cairoWallClockToUtcMs('2027-01-15', '15:00');
+  assert.equal(new Date(summer).toISOString(), '2027-07-15T12:00:00.000Z');
+  assert.equal(new Date(winter).toISOString(), '2027-01-15T13:00:00.000Z');
+});
+
 console.log('domain/dates');
 check('today in Cairo is a YYYY-MM-DD string', () => {
   const today = todayInCairo(new Date('2026-12-15T22:30:00Z'));
