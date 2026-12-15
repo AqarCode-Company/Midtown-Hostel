@@ -467,6 +467,7 @@ export const DesignSystemPage: React.FC = () => {
           { id: 'rooms', group: 'Public', label: 'Rooms & Suites (8)', onSelect: () => navigate('/rooms') },
           { id: 'book', group: 'Public', label: 'Book Direct', onSelect: () => navigate('/book') },
           { id: 'arrival', group: 'Public', label: 'Honest Arrival Guide', onSelect: () => navigate('/arrival') },
+          { id: 'help', group: 'Public', label: 'Help & Concierge Center (/help)', onSelect: () => navigate('/help') },
           { id: 'app', group: 'Portal', label: 'Guest Stay PWA (/app)', onSelect: () => navigate('/app') },
           { id: 'dash', group: 'Portal', label: 'Staff Operations Console (/dashboard)', onSelect: () => navigate('/dashboard') },
         ]}

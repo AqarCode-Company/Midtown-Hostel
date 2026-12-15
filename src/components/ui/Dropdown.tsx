@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
+import { PopoverPortal } from './PopoverPortal.tsx';
 
 export interface SelectOption {
   value: string;
@@ -39,17 +40,12 @@ export const Select: React.FC<SelectProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
 
+  const closeSelect = useCallback(() => setOpen(false), []);
+
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      } else if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown') {
         e.preventDefault();
         setHighlightIndex((i) => Math.min(options.length - 1, i + 1));
       } else if (e.key === 'ArrowUp') {
@@ -64,10 +60,8 @@ export const Select: React.FC<SelectProps> = ({
         }
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open, highlightIndex, options, onValueChange]);
@@ -106,12 +100,17 @@ export const Select: React.FC<SelectProps> = ({
         />
       </button>
 
-      {open && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          className="absolute z-50 mt-1.5 w-full min-w-[160px] max-h-64 overflow-y-auto scroll-area rounded-xl border border-border bg-popover text-popover-foreground p-1.5 shadow-lg"
-        >
+      <PopoverPortal
+        id={listboxId}
+        open={open}
+        anchorRef={rootRef}
+        onClose={closeSelect}
+        align="match-width"
+        minWidth={170}
+        role="listbox"
+        className="p-1.5"
+      >
+        <ul className="space-y-0.5">
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
             const isHighlighted = idx === highlightIndex;
@@ -145,7 +144,7 @@ export const Select: React.FC<SelectProps> = ({
             );
           })}
         </ul>
-      )}
+      </PopoverPortal>
     </div>
   );
 };
@@ -177,22 +176,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const closeMenu = useCallback(() => setOpen(false), []);
 
   return (
     <div ref={ref} className={cn('relative inline-block', className)}>
@@ -215,46 +199,46 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
         {trigger}
       </div>
 
-      {open && (
-        <div
-          role="menu"
-          className={cn(
-            'absolute z-50 mt-1.5 min-w-[190px] rounded-xl border border-border bg-popover text-popover-foreground p-1.5 shadow-lg',
-            align === 'end' ? 'end-0' : 'start-0',
-          )}
-        >
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                item.onSelect();
-                setOpen(false);
-              }}
-              className={cn(
-                'w-full min-h-[38px] px-3 py-1.5 rounded-lg text-start flex items-center justify-between gap-3 text-xs sm:text-sm transition-colors cursor-pointer',
-                item.destructive
-                  ? 'text-destructive hover:bg-destructive/10'
-                  : item.active
-                  ? 'bg-secondary font-medium text-foreground'
-                  : 'text-popover-foreground hover:bg-secondary/70',
-              )}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                {item.icon && <span className="text-muted-foreground shrink-0">{item.icon}</span>}
-                <span className="truncate">
-                  {item.label}
-                  {item.hint && (
-                    <span className="block text-[11px] text-muted-foreground">{item.hint}</span>
-                  )}
-                </span>
+      <PopoverPortal
+        open={open}
+        anchorRef={ref}
+        onClose={closeMenu}
+        align={align}
+        minWidth={195}
+        role="menu"
+        className="p-1.5"
+      >
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              item.onSelect();
+              setOpen(false);
+            }}
+            className={cn(
+              'w-full min-h-[38px] px-3 py-1.5 rounded-lg text-start flex items-center justify-between gap-3 text-xs sm:text-sm transition-colors cursor-pointer',
+              item.destructive
+                ? 'text-destructive hover:bg-destructive/10'
+                : item.active
+                ? 'bg-secondary font-medium text-foreground'
+                : 'text-popover-foreground hover:bg-secondary/70',
+            )}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              {item.icon && <span className="text-muted-foreground shrink-0">{item.icon}</span>}
+              <span className="truncate">
+                {item.label}
+                {item.hint && (
+                  <span className="block text-[11px] text-muted-foreground">{item.hint}</span>
+                )}
               </span>
-              {item.active && <Check className="w-3.5 h-3.5 text-brass shrink-0" aria-hidden="true" />}
-            </button>
-          ))}
-        </div>
-      )}
+            </span>
+            {item.active && <Check className="w-3.5 h-3.5 text-brass shrink-0" aria-hidden="true" />}
+          </button>
+        ))}
+      </PopoverPortal>
     </div>
   );
 };

@@ -249,8 +249,20 @@ export const BookingFlow: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end">
-            <Button onClick={() => setStep(2)}>{t.booking.continueBtn}</Button>
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/70">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <span>{locale === 'ar' ? 'لديك حجز مسبق؟' : 'Already booked?'}</span>
+              <Button variant="link" size="sm" onClick={() => navigate('/app')} className="px-0 min-h-[28px] text-xs">
+                {t.nav.guestApp}
+              </Button>
+              <span aria-hidden="true">·</span>
+              <Button variant="link" size="sm" onClick={() => navigate('/help')} className="px-0 min-h-[28px] text-xs">
+                {locale === 'ar' ? 'مركز المساعدة' : 'Help Center'}
+              </Button>
+            </div>
+            <Button onClick={() => setStep(2)} className="w-full sm:w-auto">
+              {t.booking.continueBtn}
+            </Button>
           </div>
         </div>
       )}
@@ -306,8 +318,8 @@ export const BookingFlow: React.FC = () => {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-4">
-                      <div className="text-end">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-4">
+                      <div className="text-start sm:text-end">
                         {item.rateConfigured ? (
                           <div className="text-sm font-semibold text-foreground ltr-digits">
                             {formatEgp(item.totalMinor)}
@@ -453,8 +465,24 @@ export const BookingFlow: React.FC = () => {
           <div className="lg:col-span-5 space-y-4">
             <div className="rounded-xl border border-border bg-card p-6 space-y-4 sticky top-24">
               <h3 className="text-base font-semibold text-foreground">{t.booking.breakdownTitle}</h3>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
+              <div className="space-y-2.5 text-sm">
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {locale === 'ar' ? 'التواريخ' : 'Dates'}
+                  </span>
+                  <span className="font-medium ltr-digits text-end">
+                    {checkIn} → {checkOut}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {locale === 'ar' ? 'الضيوف' : 'Guests'}
+                  </span>
+                  <span className="ltr-digits">
+                    {adults + children} {t.rooms.guestsLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 pt-2 border-t border-border/70">
                   <span className="text-muted-foreground">
                     {selectedRoomItem
                       ? locale === 'ar'
@@ -462,11 +490,29 @@ export const BookingFlow: React.FC = () => {
                         : selectedRoomItem.roomType.nameEn
                       : selectedSlug}
                   </span>
-                  <span className="ltr-digits">
+                  <span className="ltr-digits shrink-0">
                     {selectedRoomItem?.nights ?? 0} {t.booking.nightsLabel}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                {extras.length > 0 && (
+                  <div className="space-y-1 pt-1 text-xs">
+                    <span className="text-muted-foreground block">{t.booking.extrasHeading}</span>
+                    {extras.map((ex) => {
+                      const label =
+                        ex === 'airport_transfer'
+                          ? t.booking.extraTransfer
+                          : ex === 'late_checkout'
+                          ? t.booking.extraLateCheckout
+                          : t.booking.extraBreakfastEarly;
+                      return (
+                        <div key={ex} className="text-foreground/90">
+                          · {label}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">{t.booking.taxesLabel}</span>
                   <span className="text-xs text-muted-foreground text-end max-w-[180px]">
                     {selectedRoomItem?.taxPiastres

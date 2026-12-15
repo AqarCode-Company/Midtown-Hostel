@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext.tsx';
+import { CookieConsentBanner } from './components/CookieConsent.tsx';
 import { JsonLdSchema } from './components/JsonLdSchema.tsx';
+import { PageTransition } from './components/MotionPrimitives.tsx';
 import { OfflineIndicator } from './components/PwaControls.tsx';
 import { Button, ToastProvider } from './components/ui/index.ts';
 import { SiteShell } from './features/public/SiteShell.tsx';
@@ -8,6 +11,7 @@ import { HomePage } from './features/public/HomePage.tsx';
 import { RoomsView } from './features/public/RoomsView.tsx';
 import { BookingFlow } from './features/public/BookingFlow.tsx';
 import { DesignSystemPage } from './features/public/DesignSystemPage.tsx';
+import { HelpCenterPage } from './features/public/HelpCenterPage.tsx';
 import {
   ArrivalView,
   ContactView,
@@ -26,11 +30,19 @@ const RouterView: React.FC = () => {
   const { route, locale, navigate } = useApp();
 
   if (route === '/app' || route.startsWith('/app/')) {
-    return <GuestApp />;
+    return (
+      <PageTransition routeKey="guest-app">
+        <GuestApp />
+      </PageTransition>
+    );
   }
 
   if (route === '/dashboard' || route.startsWith('/dashboard/')) {
-    return <OperationsDashboard />;
+    return (
+      <PageTransition routeKey="dashboard">
+        <OperationsDashboard />
+      </PageTransition>
+    );
   }
 
   let page: React.ReactNode;
@@ -46,6 +58,7 @@ const RouterView: React.FC = () => {
   else if (route === '/faq') page = <FaqView />;
   else if (route === '/contact') page = <ContactView />;
   else if (route === '/policies' || route.startsWith('/legal')) page = <PoliciesView />;
+  else if (route === '/help' || route.startsWith('/help/')) page = <HelpCenterPage />;
   else if (route === '/design') page = <DesignSystemPage />;
   else {
     page = (
@@ -61,17 +74,48 @@ const RouterView: React.FC = () => {
     );
   }
 
-  return <SiteShell>{page}</SiteShell>;
+  return (
+    <SiteShell>
+      <PageTransition routeKey={route || '/'}>{page}</PageTransition>
+    </SiteShell>
+  );
 };
 
 export default function App() {
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuota = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
   return (
-    <AppProvider>
-      <ToastProvider>
-        <JsonLdSchema />
-        <RouterView />
-        <OfflineIndicator />
-      </ToastProvider>
-    </AppProvider>
+    <MotionConfig reducedMotion="user">
+      <AppProvider>
+        <ToastProvider>
+          <JsonLdSchema />
+          {mapsQuotaExceeded && (
+            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
+          <RouterView />
+          <CookieConsentBanner />
+          <OfflineIndicator />
+        </ToastProvider>
+      </AppProvider>
+    </MotionConfig>
   );
 }

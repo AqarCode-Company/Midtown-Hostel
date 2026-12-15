@@ -170,6 +170,7 @@ export interface SwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label?: string;
+  ariaLabel?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -179,6 +180,7 @@ export const Switch: React.FC<SwitchProps> = ({
   checked,
   onCheckedChange,
   label,
+  ariaLabel,
   disabled,
   className,
 }) => (
@@ -188,7 +190,7 @@ export const Switch: React.FC<SwitchProps> = ({
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={ariaLabel || label}
       disabled={disabled}
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}

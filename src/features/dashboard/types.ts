@@ -80,6 +80,15 @@ export interface DashboardAudit {
   createdAt: string;
 }
 
+export interface DashboardContact {
+  id: number;
+  name: string;
+  phone: string;
+  topic: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface DashboardOverview {
   staffUser: { email: string; name: string; role: string };
   today: string;
@@ -99,4 +108,5 @@ export interface DashboardOverview {
   maintenance: DashboardMaintenance[];
   settings: DashboardSetting[];
   auditLogs: DashboardAudit[];
+  contacts?: DashboardContact[];
 }

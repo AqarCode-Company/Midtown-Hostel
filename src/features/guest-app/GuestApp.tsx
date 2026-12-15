@@ -5,6 +5,7 @@ import {
   Coffee,
   ExternalLink,
   Globe,
+  HelpCircle,
   Home,
   Info,
   MapPin,
@@ -14,7 +15,8 @@ import {
 import { CANONICAL_PROPERTY, CANONICAL_TOURS, MEDIA_SLOTS } from '../../content/canonical.ts';
 import { useApp } from '../../context/AppContext.tsx';
 import { ImageSlot } from '../../components/ImageSlot.tsx';
-import { PWAInstallButton } from '../../components/PwaControls.tsx';
+import { NewMidtownMap } from '../../components/NewMidtownMap.tsx';
+import { ConnectivityPill, PWAInstallButton } from '../../components/PwaControls.tsx';
 import {
   Alert,
   Button,
@@ -172,21 +174,25 @@ export const GuestApp: React.FC = () => {
   if (!session) {
     return (
       <div className="min-h-screen bg-background text-foreground flex flex-col">
-        <header className="h-14 border-b border-border px-4 flex items-center justify-between">
+        <header className="h-14 border-b border-border px-4 flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
             <span>{t.brand.name}</span>
           </Button>
-          <DropdownMenu
-            ariaLabel="Language"
-            items={languageItems}
-            trigger={
-              <Button variant="secondary" size="sm" type="button">
-                <Globe className="w-3.5 h-3.5" />
-                <span>{locale === 'en' ? 'English' : 'العربية'}</span>
-              </Button>
-            }
-          />
+          <div className="flex items-center gap-2">
+            <ConnectivityPill />
+            <PWAInstallButton compact />
+            <DropdownMenu
+              ariaLabel="Language"
+              items={languageItems}
+              trigger={
+                <Button variant="secondary" size="sm" type="button">
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{locale === 'en' ? 'English' : 'العربية'}</span>
+                </Button>
+              }
+            />
+          </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center p-4">
@@ -260,30 +266,33 @@ export const GuestApp: React.FC = () => {
   return (
     <div className="min-h-screen bg-background text-foreground pb-24 md:pb-10">
       {/* Compact Sticky App Header */}
-      <header className="sticky top-0 z-30 h-14 border-b border-border bg-background/90 backdrop-blur-md px-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-0 z-30 h-14 border-b border-border bg-background/90 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => navigate('/')}
             aria-label="Back to website"
-            className="min-h-[40px] min-w-[40px]"
+            className="min-h-[38px] min-w-[38px] shrink-0"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           </Button>
           <div className="truncate">
             <span className="text-sm font-semibold text-foreground">{t.brand.name}</span>
-            <span className="text-xs text-muted-foreground ms-2 ltr-digits">{stay.code}</span>
+            <span className="hidden xs:inline text-xs text-muted-foreground ms-2 ltr-digits">{stay.code}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <PWAInstallButton className="hidden sm:inline-flex" />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span className="hidden sm:inline-flex">
+            <ConnectivityPill />
+          </span>
+          <PWAInstallButton compact />
           <DropdownMenu
             ariaLabel="Language"
             items={languageItems}
             trigger={
-              <Button variant="secondary" size="sm" type="button">
+              <Button variant="secondary" size="sm" type="button" className="px-2.5">
                 <Globe className="w-3.5 h-3.5" />
                 <span>{locale === 'en' ? 'EN' : 'العربية'}</span>
               </Button>
@@ -292,6 +301,7 @@ export const GuestApp: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
+            className="px-2.5"
             onClick={() => {
               localStorage.removeItem(CACHE_KEY);
               setSession(null);
@@ -304,7 +314,7 @@ export const GuestApp: React.FC = () => {
 
       <div className="mx-auto max-w-6xl px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Desktop Sidebar Nav */}
-        <aside className="hidden md:block lg:col-span-3 space-y-2">
+        <aside className="hidden md:block lg:col-span-3 space-y-2 md:sticky md:top-20 md:self-start">
           {(
             [
               ['stay', t.guestApp.tabs.stay, Home],
@@ -598,8 +608,45 @@ export const GuestApp: React.FC = () => {
                       <span>{locale === 'ar' ? 'مترو محمد نجيب (٣٠٠ م)' : 'Mohamed Naguib Metro (300 m)'}</span>
                     </span>
                   </div>
+                  <div className="border-t border-border pt-3 sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs text-muted-foreground block">
+                        {locale === 'ar' ? 'العنوان والإحداثيات' : 'Address & GPS'}
+                      </span>
+                      <span className="font-medium block">
+                        {locale === 'ar' ? CANONICAL_PROPERTY.addressAr : CANONICAL_PROPERTY.addressEn}
+                      </span>
+                      <span className="text-xs text-muted-foreground ltr-digits">
+                        {CANONICAL_PROPERTY.coordinates.lat}, {CANONICAL_PROPERTY.coordinates.lng}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CopyButton
+                        value={`${CANONICAL_PROPERTY.coordinates.lat}, ${CANONICAL_PROPERTY.coordinates.lng}`}
+                        label={locale === 'ar' ? 'نسخ GPS' : 'Copy GPS'}
+                        copiedLabel={locale === 'ar' ? 'تم النسخ' : 'Copied'}
+                      />
+                      <a
+                        href={`https://wa.me/${CANONICAL_PROPERTY.whatsappDigits}?text=${encodeURIComponent(
+                          `Hello New Midtown reception (Booking ${stay.code}).`,
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>{t.common.whatsappBtn}</span>
+                      </a>
+                      <Button variant="outline" size="sm" onClick={() => navigate('/help')}>
+                        <HelpCircle className="w-3.5 h-3.5 text-brass" />
+                        <span>{locale === 'ar' ? 'مركز المساعدة' : 'Help Center'}</span>
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              <NewMidtownMap compact />
 
               <div className="rounded-2xl border border-border bg-card p-6 space-y-3">
                 <h3 className="text-base font-semibold text-foreground">{t.tours.heading}</h3>

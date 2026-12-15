@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
+import { PopoverPortal } from './PopoverPortal.tsx';
 
 function toIsoDate(d: Date): string {
   const y = d.getFullYear();
@@ -106,21 +107,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
     }
   }, [value]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const closePicker = useCallback(() => setOpen(false), []);
 
   const monthTitle = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', {
     month: 'long',
@@ -161,76 +148,79 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         <CalendarIcon className="w-4 h-4 shrink-0 text-brass" aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          id={dialogId}
-          role="dialog"
-          aria-label={monthTitle}
-          className="absolute z-50 mt-1.5 w-72 rounded-xl border border-border bg-popover text-popover-foreground p-3 shadow-xl start-0"
-        >
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <button
-              type="button"
-              onClick={() => shiftMonth(-1)}
-              aria-label={locale === 'ar' ? 'الشهر السابق' : 'Previous month'}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
-            >
-              {locale === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </button>
-            <span className="text-xs font-semibold text-foreground">{monthTitle}</span>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              aria-label={locale === 'ar' ? 'الشهر التالي' : 'Next month'}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
-            >
-              {locale === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 mb-1">
-            {weekdays.map((wd) => (
-              <span key={wd} className="text-[10px] font-medium text-muted-foreground text-center py-1">
-                {wd}
-              </span>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-1">
-            {cells.map((cell) => {
-              const isSelected = cell.iso === value;
-              const isToday = cell.iso === todayIso;
-              const isDisabled =
-                (minDate && cell.iso < minDate) || (maxDate && cell.iso > maxDate);
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  disabled={Boolean(isDisabled)}
-                  onClick={() => {
-                    onValueChange(cell.iso);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    'h-8 w-full rounded-md text-xs font-medium ltr-digits transition-colors cursor-pointer flex items-center justify-center',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    isSelected
-                      ? 'bg-primary text-primary-foreground'
-                      : isToday
-                      ? 'border border-brass text-foreground hover:bg-secondary'
-                      : cell.inMonth
-                      ? 'text-foreground hover:bg-secondary'
-                      : 'text-muted-foreground/45 hover:bg-secondary/50',
-                    isDisabled && 'opacity-30 pointer-events-none',
-                  )}
-                >
-                  {cell.day}
-                </button>
-              );
-            })}
-          </div>
+      <PopoverPortal
+        id={dialogId}
+        open={open}
+        anchorRef={rootRef}
+        onClose={closePicker}
+        align="start"
+        minWidth={288}
+        role="dialog"
+        ariaLabel={monthTitle}
+        className="w-72 p-3"
+      >
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => shiftMonth(-1)}
+            aria-label={locale === 'ar' ? 'الشهر السابق' : 'Previous month'}
+            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
+          >
+            {locale === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+          <span className="text-xs font-semibold text-foreground">{monthTitle}</span>
+          <button
+            type="button"
+            onClick={() => shiftMonth(1)}
+            aria-label={locale === 'ar' ? 'الشهر التالي' : 'Next month'}
+            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
+          >
+            {locale === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </button>
         </div>
-      )}
+
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {weekdays.map((wd) => (
+            <span key={wd} className="text-[10px] font-medium text-muted-foreground text-center py-1">
+              {wd}
+            </span>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((cell) => {
+            const isSelected = cell.iso === value;
+            const isToday = cell.iso === todayIso;
+            const isDisabled =
+              (minDate && cell.iso < minDate) || (maxDate && cell.iso > maxDate);
+            return (
+              <button
+                key={cell.iso}
+                type="button"
+                disabled={Boolean(isDisabled)}
+                onClick={() => {
+                  onValueChange(cell.iso);
+                  setOpen(false);
+                }}
+                className={cn(
+                  'h-8 w-full rounded-md text-xs font-medium ltr-digits transition-colors cursor-pointer flex items-center justify-center',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isSelected
+                    ? 'bg-primary text-primary-foreground'
+                    : isToday
+                    ? 'border border-brass text-foreground hover:bg-secondary'
+                    : cell.inMonth
+                    ? 'text-foreground hover:bg-secondary'
+                    : 'text-muted-foreground/45 hover:bg-secondary/50',
+                  isDisabled && 'opacity-30 pointer-events-none',
+                )}
+              >
+                {cell.day}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverPortal>
     </div>
   );
 };
@@ -264,28 +254,10 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
   const [viewYear, setViewYear] = useState(anchorDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(anchorDate.getMonth());
   const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setSelectingEnd(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-        setSelectingEnd(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const closeRange = useCallback(() => {
+    setOpen(false);
+    setSelectingEnd(false);
+  }, []);
 
   const monthTitle = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-US', {
     month: 'long',
@@ -357,86 +329,89 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         </button>
       </div>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label={monthTitle}
-          className="absolute z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover text-popover-foreground p-4 shadow-xl start-0"
-        >
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <button
-              type="button"
-              onClick={() => shiftMonth(-1)}
-              aria-label={locale === 'ar' ? 'الشهر السابق' : 'Previous month'}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
-            >
-              {locale === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-            </button>
-            <div className="text-center">
-              <span className="text-xs font-semibold text-foreground block">{monthTitle}</span>
-              <span className="text-[11px] text-brass ltr-digits">
-                {selectingEnd
-                  ? locale === 'ar'
-                    ? 'اختر تاريخ المغادرة'
-                    : 'Select check-out date'
-                  : locale === 'ar'
-                  ? `${nights} ليلة`
-                  : `${nights} night(s)`}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              aria-label={locale === 'ar' ? 'الشهر التالي' : 'Next month'}
-              className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
-            >
-              {locale === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            </button>
+      <PopoverPortal
+        open={open}
+        anchorRef={rootRef}
+        onClose={closeRange}
+        align="start"
+        minWidth={320}
+        role="dialog"
+        ariaLabel={monthTitle}
+        className="w-80 p-4"
+      >
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => shiftMonth(-1)}
+            aria-label={locale === 'ar' ? 'الشهر السابق' : 'Previous month'}
+            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
+          >
+            {locale === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+          <div className="text-center">
+            <span className="text-xs font-semibold text-foreground block">{monthTitle}</span>
+            <span className="text-[11px] text-brass ltr-digits">
+              {selectingEnd
+                ? locale === 'ar'
+                  ? 'اختر تاريخ المغادرة'
+                  : 'Select check-out date'
+                : locale === 'ar'
+                ? `${nights} ليلة`
+                : `${nights} night(s)`}
+            </span>
           </div>
-
-          <div className="grid grid-cols-7 gap-1 mb-1">
-            {weekdays.map((wd) => (
-              <span key={wd} className="text-[10px] font-medium text-muted-foreground text-center py-1">
-                {wd}
-              </span>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-0.5">
-            {cells.map((cell) => {
-              const isStart = cell.iso === checkIn;
-              const isEnd = cell.iso === rangePreviewEnd;
-              const inRange = cell.iso > checkIn && cell.iso < rangePreviewEnd;
-              const isDisabled = cell.iso < effectiveMin;
-
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  disabled={isDisabled}
-                  onMouseEnter={() => setHoverIso(cell.iso)}
-                  onMouseLeave={() => setHoverIso(null)}
-                  onClick={() => handleDayClick(cell.iso)}
-                  className={cn(
-                    'h-9 w-full text-xs font-medium ltr-digits transition-colors cursor-pointer flex items-center justify-center',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    isStart || isEnd
-                      ? 'rounded-lg bg-primary text-primary-foreground font-semibold'
-                      : inRange
-                      ? 'bg-brass/20 text-foreground rounded-none'
-                      : cell.inMonth
-                      ? 'rounded-lg text-foreground hover:bg-secondary'
-                      : 'rounded-lg text-muted-foreground/45 hover:bg-secondary/50',
-                    isDisabled && 'opacity-30 pointer-events-none',
-                  )}
-                >
-                  {cell.day}
-                </button>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => shiftMonth(1)}
+            aria-label={locale === 'ar' ? 'الشهر التالي' : 'Next month'}
+            className="min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center hover:bg-secondary cursor-pointer"
+          >
+            {locale === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </button>
         </div>
-      )}
+
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {weekdays.map((wd) => (
+            <span key={wd} className="text-[10px] font-medium text-muted-foreground text-center py-1">
+              {wd}
+            </span>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-0.5">
+          {cells.map((cell) => {
+            const isStart = cell.iso === checkIn;
+            const isEnd = cell.iso === rangePreviewEnd;
+            const inRange = cell.iso > checkIn && cell.iso < rangePreviewEnd;
+            const isDisabled = cell.iso < effectiveMin;
+
+            return (
+              <button
+                key={cell.iso}
+                type="button"
+                disabled={isDisabled}
+                onMouseEnter={() => setHoverIso(cell.iso)}
+                onMouseLeave={() => setHoverIso(null)}
+                onClick={() => handleDayClick(cell.iso)}
+                className={cn(
+                  'h-9 w-full text-xs font-medium ltr-digits transition-colors cursor-pointer flex items-center justify-center',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isStart || isEnd
+                    ? 'rounded-lg bg-primary text-primary-foreground font-semibold'
+                    : inRange
+                    ? 'bg-brass/20 text-foreground rounded-none'
+                    : cell.inMonth
+                    ? 'rounded-lg text-foreground hover:bg-secondary'
+                    : 'rounded-lg text-muted-foreground/45 hover:bg-secondary/50',
+                  isDisabled && 'opacity-30 pointer-events-none',
+                )}
+              >
+                {cell.day}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverPortal>
     </div>
   );
 };
@@ -472,22 +447,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const closeTime = useCallback(() => setOpen(false), []);
 
   return (
     <div ref={rootRef} className={cn('relative inline-block w-full', className)}>
@@ -504,41 +464,44 @@ export const TimePicker: React.FC<TimePickerProps> = ({
         <Clock className="w-4 h-4 text-brass shrink-0" aria-hidden="true" />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className="absolute z-50 mt-1.5 w-full min-w-[200px] rounded-xl border border-border bg-popover text-popover-foreground p-2.5 shadow-xl space-y-2 start-0"
-        >
-          {highlightLabel && (
-            <p className="text-[11px] text-muted-foreground px-1">{highlightLabel}</p>
-          )}
-          <div className="grid grid-cols-3 gap-1.5">
-            {slots.map((slot) => {
-              const selected = value === slot;
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => {
-                    onValueChange(slot);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    'min-h-[36px] rounded-lg text-xs font-medium ltr-digits transition-colors cursor-pointer',
-                    selected
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-secondary/60 text-foreground hover:bg-secondary',
-                  )}
-                >
-                  {slot}
-                </button>
-              );
-            })}
-          </div>
+      <PopoverPortal
+        open={open}
+        anchorRef={rootRef}
+        onClose={closeTime}
+        align="match-width"
+        minWidth={210}
+        role="listbox"
+        className="p-2.5 space-y-2"
+      >
+        {highlightLabel && (
+          <p className="text-[11px] text-muted-foreground px-1">{highlightLabel}</p>
+        )}
+        <div className="grid grid-cols-3 gap-1.5">
+          {slots.map((slot) => {
+            const selected = value === slot;
+            return (
+              <button
+                key={slot}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onValueChange(slot);
+                  setOpen(false);
+                }}
+                className={cn(
+                  'min-h-[36px] rounded-lg text-xs font-medium ltr-digits transition-colors cursor-pointer',
+                  selected
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-secondary/60 text-foreground hover:bg-secondary',
+                )}
+              >
+                {slot}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </PopoverPortal>
     </div>
   );
 };

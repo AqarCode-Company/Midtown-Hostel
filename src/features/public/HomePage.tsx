@@ -19,6 +19,8 @@ import {
 } from '../../content/canonical.ts';
 import { useApp } from '../../context/AppContext.tsx';
 import { ImageSlot } from '../../components/ImageSlot.tsx';
+import { Reveal, StaggerGroup, StaggerItem } from '../../components/MotionPrimitives.tsx';
+import { NewMidtownMap } from '../../components/NewMidtownMap.tsx';
 import { Accordion, Button, DateRangePicker, Label, NumberStepper } from '../../components/ui/index.ts';
 import { formatEgp } from '../../domain/booking.ts';
 
@@ -77,10 +79,15 @@ export const HomePage: React.FC = () => {
 
   const visibleReviews = PLATFORM_REVIEWS.filter((r) => showThinChannels || !r.thinChannel);
 
+  const nightsCount = Math.max(
+    1,
+    Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000) || 1,
+  );
+
   return (
     <div className="space-y-20 pb-12">
       {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-border">
+      <section className="relative border-b border-border">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 pb-14 lg:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
             <motion.div
@@ -123,10 +130,10 @@ export const HomePage: React.FC = () => {
               {/* Quick direct booking search bar */}
               <form
                 onSubmit={handleSearch}
-                className="rounded-xl border border-border bg-card p-4 shadow-sm"
+                className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                  <div className="sm:col-span-7">
+                  <div className="sm:col-span-8">
                     <DateRangePicker
                       checkIn={checkIn}
                       checkOut={checkOut}
@@ -139,7 +146,7 @@ export const HomePage: React.FC = () => {
                       }}
                     />
                   </div>
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <Label htmlFor="hero-ad">{t.hero.adults}</Label>
                     <NumberStepper
                       id="hero-ad"
@@ -150,14 +157,20 @@ export const HomePage: React.FC = () => {
                       max={4}
                     />
                   </div>
-                  <div className="sm:col-span-2">
-                    <Button
-                      type="submit"
-                      className="w-full min-h-[44px] bg-accent text-accent-foreground"
-                    >
-                      {t.hero.searchBtn}
-                    </Button>
-                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/70">
+                  <p className="text-xs text-muted-foreground ltr-digits">
+                    {locale === 'ar'
+                      ? `${nightsCount} ليلة · حجز مباشر بدون عمولة`
+                      : `${nightsCount} ${nightsCount === 1 ? 'night' : 'nights'} · Direct rate, no OTA fees`}
+                  </p>
+                  <Button
+                    type="submit"
+                    className="w-full sm:w-auto px-6 min-h-[44px] bg-accent text-accent-foreground"
+                  >
+                    {t.hero.searchBtn}
+                  </Button>
                 </div>
               </form>
             </motion.div>
@@ -169,7 +182,7 @@ export const HomePage: React.FC = () => {
               className="lg:col-span-6 flex"
             >
               <div className="w-full group">
-                <ImageSlot slot={heroSlot} priority className="lg:h-full" />
+                <ImageSlot slot={heroSlot} priority className="lg:h-full lg:min-h-[420px]" />
               </div>
             </motion.div>
           </div>
@@ -178,45 +191,49 @@ export const HomePage: React.FC = () => {
 
       {/* Why book directly strip */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="rounded-xl border border-border bg-card p-6 sm:p-8">
-          <p className="text-xs font-medium text-brass mb-4">{t.directStrip.heading}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {t.directStrip.points.map((pt, idx) => (
-              <div key={pt} className="space-y-1">
-                <span className="text-xs text-muted-foreground ltr-digits">0{idx + 1}.</span>
-                <p className="text-sm font-medium text-foreground leading-snug">{pt}</p>
-              </div>
-            ))}
+        <Reveal>
+          <div className="rounded-xl border border-border bg-card p-6 sm:p-8">
+            <p className="text-xs font-medium text-brass mb-4">{t.directStrip.heading}</p>
+            <StaggerGroup className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {t.directStrip.points.map((pt, idx) => (
+                <StaggerItem key={pt} className="space-y-1">
+                  <span className="text-xs text-muted-foreground ltr-digits">0{idx + 1}.</span>
+                  <p className="text-sm font-medium text-foreground leading-snug">{pt}</p>
+                </StaggerItem>
+              ))}
+            </StaggerGroup>
           </div>
-        </div>
+        </Reveal>
       </section>
 
       {/* Why here + Breakfast spotlight */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-6">
-            <h2 className="font-display text-3xl sm:text-4xl text-foreground">
-              {t.whyHere.heading}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              {t.whyHere.points.map((item, i) => (
-                <div key={item.title} className="border-t border-border pt-4 space-y-1.5">
-                  <span className="text-xs text-brass ltr-digits">0{i + 1}</span>
-                  <h3 className="text-base font-semibold text-foreground">{item.title}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">{item.body}</p>
-                </div>
-              ))}
+        <Reveal>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-7 space-y-6">
+              <h2 className="font-display text-3xl sm:text-4xl text-foreground">
+                {t.whyHere.heading}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                {t.whyHere.points.map((item, i) => (
+                  <div key={item.title} className="border-t border-border pt-4 space-y-1.5">
+                    <span className="text-xs text-brass ltr-digits">0{i + 1}</span>
+                    <h3 className="text-base font-semibold text-foreground">{item.title}</h3>
+                    <p className="text-sm text-muted-foreground leading-relaxed">{item.body}</p>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="lg:col-span-5 space-y-4">
-            <ImageSlot slot={breakfastSlot} />
-            <div className="space-y-1">
-              <h3 className="text-base font-semibold text-foreground">{t.breakfast.title}</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">{t.breakfast.body}</p>
+            <div className="lg:col-span-5 space-y-4">
+              <ImageSlot slot={breakfastSlot} />
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold text-foreground">{t.breakfast.title}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">{t.breakfast.body}</p>
+              </div>
             </div>
           </div>
-        </div>
+        </Reveal>
       </section>
 
       {/* 8 Room Types Grid */}
@@ -236,15 +253,15 @@ export const HomePage: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <StaggerGroup className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {CANONICAL_ROOM_TYPES.map((rt) => {
             const live = liveRooms.find((l) => l.slug === rt.slug);
             const nightlyPiastres = live?.nightlyRatePiastres ?? null;
             return (
-              <article
-                key={rt.slug}
-                className="group rounded-xl border border-border bg-card overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
-              >
+              <StaggerItem key={rt.slug} className="h-full">
+                <article
+                  className="h-full group rounded-xl border border-border bg-card overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
+                >
                 <div>
                   <ImageSlot
                     slot={{
@@ -292,9 +309,10 @@ export const HomePage: React.FC = () => {
                   </Button>
                 </div>
               </article>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
       </section>
 
       {/* Honest Arrival Guide Spotlight (addresses #1 guest complaint) */}
@@ -388,15 +406,22 @@ export const HomePage: React.FC = () => {
 
       {/* Location & Tours Teaser */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-6 rounded-xl border border-border bg-card p-6 space-y-4">
-          <div className="flex items-center gap-2 text-brass text-xs font-medium">
-            <MapPin className="w-4 h-4" aria-hidden="true" />
-            <span>{t.location.heading}</span>
+        <Reveal className="lg:col-span-6 rounded-xl border border-border bg-card p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-brass text-xs font-medium">
+              <MapPin className="w-4 h-4" aria-hidden="true" />
+              <span>{t.location.heading}</span>
+            </div>
+            <Button variant="link" size="sm" onClick={() => navigate('/location')}>
+              <span>{locale === 'ar' ? 'الخريطة الكاملة' : 'Full map'}</span>
+              <ArrowDir className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
           </div>
           <p className="text-sm text-muted-foreground">{t.location.sub}</p>
+          <NewMidtownMap compact />
           <div className="divide-y divide-border">
-            {CANONICAL_DISTANCES.slice(0, 6).map((d) => (
-              <div key={d.id} className="py-2.5 flex items-center justify-between text-sm">
+            {CANONICAL_DISTANCES.slice(0, 4).map((d) => (
+              <div key={d.id} className="py-2 flex items-center justify-between text-sm">
                 <span className="text-foreground">{locale === 'ar' ? d.nameAr : d.nameEn}</span>
                 <span className="text-muted-foreground ltr-digits">
                   {locale === 'ar' ? d.distanceAr : d.distanceEn}
@@ -404,11 +429,7 @@ export const HomePage: React.FC = () => {
               </div>
             ))}
           </div>
-          <Button variant="link" onClick={() => navigate('/location')}>
-            <span>{locale === 'ar' ? 'كل المسافات والخريطة' : 'All distances & map'}</span>
-            <ArrowDir className="w-4 h-4" aria-hidden="true" />
-          </Button>
-        </div>
+        </Reveal>
 
         <div className="lg:col-span-6 rounded-xl border border-border bg-card p-6 space-y-4">
           <h3 className="font-display text-2xl text-foreground">{t.tours.heading}</h3>

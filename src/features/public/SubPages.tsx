@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   ExternalLink,
-  MapPin,
+  HelpCircle,
   MessageCircle,
   Phone,
+  Search,
 } from 'lucide-react';
 import {
   BOOKING_CATEGORIES,
@@ -17,12 +18,15 @@ import {
 } from '../../content/canonical.ts';
 import { useApp } from '../../context/AppContext.tsx';
 import { ImageSlot } from '../../components/ImageSlot.tsx';
+import { Reveal, StaggerGroup, StaggerItem } from '../../components/MotionPrimitives.tsx';
+import { NewMidtownMap } from '../../components/NewMidtownMap.tsx';
 import {
   Accordion,
   Alert,
   Button,
   CopyButton,
   Dialog,
+  EmptyState,
   Input,
   Label,
   Select,
@@ -31,7 +35,7 @@ import {
 } from '../../components/ui/index.ts';
 
 export const ArrivalView: React.FC = () => {
-  const { t } = useApp();
+  const { locale, t, navigate } = useApp();
   const entranceSlot = MEDIA_SLOTS.find((m) => m.id === 'entrance-stairs-lift')!;
 
   return (
@@ -49,14 +53,16 @@ export const ArrivalView: React.FC = () => {
 
         <div className="lg:col-span-7 space-y-6">
           <h2 className="text-xl font-semibold text-foreground">{t.arrival.stepsHeading}</h2>
-          <div className="space-y-4">
+          <StaggerGroup className="space-y-4">
             {t.arrival.steps.map((s) => (
-              <div key={s.title} className="rounded-xl border border-border bg-card p-5 space-y-1.5">
-                <h3 className="text-base font-semibold text-foreground">{s.title}</h3>
-                <p className="text-sm text-muted-foreground leading-relaxed">{s.detail}</p>
-              </div>
+              <StaggerItem key={s.title}>
+                <div className="rounded-xl border border-border bg-card p-5 space-y-1.5">
+                  <h3 className="text-base font-semibold text-foreground">{s.title}</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{s.detail}</p>
+                </div>
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGroup>
 
           <div className="rounded-xl border border-brass/40 bg-card p-5 space-y-2">
             <h3 className="text-sm font-semibold text-brass">{t.arrival.honestNoteTitle}</h3>
@@ -80,6 +86,10 @@ export const ArrivalView: React.FC = () => {
               <Phone className="w-4 h-4 text-brass" />
               <span>{CANONICAL_PROPERTY.landline}</span>
             </a>
+            <Button variant="outline" onClick={() => navigate('/help')}>
+              <HelpCircle className="w-4 h-4 text-brass" aria-hidden="true" />
+              <span>{locale === 'ar' ? 'مركز المساعدة وقائمة الوصول' : 'Help Center & Checklist'}</span>
+            </Button>
           </div>
         </div>
       </div>
@@ -127,21 +137,22 @@ export const GalleryView: React.FC = () => {
         </p>
       </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <StaggerGroup className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {MEDIA_SLOTS.map((slot) => (
-          <button
-            key={slot.id}
-            type="button"
-            onClick={() => setLightbox(slot)}
-            className="group text-start space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-          >
-            <ImageSlot slot={slot} showSlotTag />
-            <p className="text-sm font-medium text-foreground">
-              {locale === 'ar' ? slot.labelAr : slot.labelEn}
-            </p>
-          </button>
+          <StaggerItem key={slot.id}>
+            <button
+              type="button"
+              onClick={() => setLightbox(slot)}
+              className="group w-full text-start space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+            >
+              <ImageSlot slot={slot} showSlotTag />
+              <p className="text-sm font-medium text-foreground">
+                {locale === 'ar' ? slot.labelAr : slot.labelEn}
+              </p>
+            </button>
+          </StaggerItem>
         ))}
-      </div>
+      </StaggerGroup>
 
       <Dialog
         open={!!lightbox}
@@ -167,17 +178,18 @@ export const GalleryView: React.FC = () => {
 
 export const LocationView: React.FC = () => {
   const { locale, t } = useApp();
-  const [mapLoaded, setMapLoaded] = useState(false);
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <header className="space-y-2 border-b border-border pb-6">
-        <h1 className="font-display text-4xl text-foreground">{t.location.heading}</h1>
-        <p className="text-sm text-muted-foreground ltr-digits">{t.location.sub}</p>
-      </header>
+      <Reveal>
+        <header className="space-y-2 border-b border-border pb-6">
+          <h1 className="font-display text-4xl text-foreground">{t.location.heading}</h1>
+          <p className="text-sm text-muted-foreground ltr-digits">{t.location.sub}</p>
+        </header>
+      </Reveal>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-6 space-y-4">
+        <Reveal className="lg:col-span-6 space-y-4">
           <h2 className="text-xl font-semibold text-foreground">{t.location.distancesHeading}</h2>
           <div className="rounded-xl border border-border bg-card divide-y divide-border">
             {CANONICAL_DISTANCES.map((d) => (
@@ -196,32 +208,10 @@ export const LocationView: React.FC = () => {
               </div>
             ))}
           </div>
-        </div>
+        </Reveal>
 
-        <div className="lg:col-span-6 space-y-5">
-          <div className="rounded-xl border border-border bg-card overflow-hidden">
-            {mapLoaded ? (
-              <iframe
-                title="New Midtown Location Map"
-                src={`https://www.openstreetmap.org/export/embed.html?bbox=31.236%2C30.043%2C31.250%2C30.052&layer=mapnik&marker=${CANONICAL_PROPERTY.coordinates.lat}%2C${CANONICAL_PROPERTY.coordinates.lng}`}
-                className="w-full h-80 border-0"
-                loading="lazy"
-              />
-            ) : (
-              <div className="h-80 flex flex-col items-center justify-center p-6 text-center space-y-3 bg-muted/40">
-                <MapPin className="w-7 h-7 text-brass" aria-hidden="true" />
-                <p className="text-sm font-medium text-foreground">
-                  {locale === 'ar' ? CANONICAL_PROPERTY.addressAr : CANONICAL_PROPERTY.addressEn}
-                </p>
-                <p className="text-xs text-muted-foreground ltr-digits">
-                  {CANONICAL_PROPERTY.coordinates.lat}, {CANONICAL_PROPERTY.coordinates.lng}
-                </p>
-                <Button onClick={() => setMapLoaded(true)}>
-                  {locale === 'ar' ? 'عرض الخريطة التفاعلية' : 'Load interactive map'}
-                </Button>
-              </div>
-            )}
-          </div>
+        <Reveal delay={0.08} className="lg:col-span-6 space-y-5">
+          <NewMidtownMap showNearbyButton />
 
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -251,7 +241,7 @@ export const LocationView: React.FC = () => {
               <p className="text-xs text-muted-foreground leading-relaxed">{t.location.transferBody}</p>
             </div>
           </div>
-        </div>
+        </Reveal>
       </div>
     </div>
   );
@@ -338,57 +328,99 @@ export const ToursView: React.FC = () => {
         <p className="text-sm text-muted-foreground">{t.tours.sub}</p>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <StaggerGroup className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {CANONICAL_TOURS.map((tour) => (
-          <div key={tour.id} className="rounded-xl border border-border bg-card p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-2">
-              <h2 className="text-lg font-semibold text-foreground">
-                {locale === 'ar' ? tour.titleAr : tour.titleEn}
-              </h2>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {locale === 'ar' ? tour.summaryAr : tour.summaryEn}
-              </p>
+          <StaggerItem key={tour.id} className="h-full">
+            <div className="h-full rounded-xl border border-border bg-card p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <h2 className="text-lg font-semibold text-foreground">
+                  {locale === 'ar' ? tour.titleAr : tour.titleEn}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {locale === 'ar' ? tour.summaryAr : tour.summaryEn}
+                </p>
+              </div>
+              <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-brass">{t.tours.priceOnRequest}</span>
+                <a
+                  href={`https://wa.me/${CANONICAL_PROPERTY.whatsappDigits}?text=${encodeURIComponent(
+                    `Hello New Midtown, please quote: ${tour.titleEn}`,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[36px] px-3 inline-flex items-center rounded-lg bg-secondary hover:bg-primary hover:text-primary-foreground text-xs font-medium transition-colors"
+                >
+                  {t.tours.askReception}
+                </a>
+              </div>
             </div>
-            <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-brass">{t.tours.priceOnRequest}</span>
-              <a
-                href={`https://wa.me/${CANONICAL_PROPERTY.whatsappDigits}?text=${encodeURIComponent(
-                  `Hello New Midtown, please quote: ${tour.titleEn}`,
-                )}`}
-                target="_blank"
-                rel="noreferrer"
-                className="min-h-[36px] px-3 inline-flex items-center rounded-lg bg-secondary hover:bg-primary hover:text-primary-foreground text-xs font-medium transition-colors"
-              >
-                {t.tours.askReception}
-              </a>
-            </div>
-          </div>
+          </StaggerItem>
         ))}
-      </div>
+      </StaggerGroup>
     </div>
   );
 };
 
 export const FaqView: React.FC = () => {
-  const { t } = useApp();
+  const { locale, t, navigate } = useApp();
+  const [query, setQuery] = useState('');
+  const filtered = t.faq.items.filter((item) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q);
+  });
+
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-12 space-y-6">
-      <h1 className="font-display text-4xl text-foreground border-b border-border pb-4">
-        {t.faq.heading}
-      </h1>
-      <Accordion
-        items={t.faq.items.map((item, idx) => ({
-          id: `faq-${idx}`,
-          question: item.q,
-          answer: item.a,
-        }))}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-4">
+        <h1 className="font-display text-4xl text-foreground">{t.faq.heading}</h1>
+        <Button variant="link" onClick={() => navigate('/help')} className="px-0">
+          {locale === 'ar' ? 'مركز المساعدة وقائمة الاستعداد' : 'Open Help Center & Checklist'}
+        </Button>
+      </div>
+
+      <Input
+        startIcon={<Search className="w-4 h-4" />}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={locale === 'ar' ? 'ابحث في الأسئلة...' : 'Search FAQ questions...'}
       />
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<HelpCircle className="w-6 h-6" />}
+          title={locale === 'ar' ? 'لا توجد أسئلة مطابقة' : 'No matching questions'}
+          description={
+            locale === 'ar'
+              ? 'جرّب كلمة بحث أخرى أو تواصل مع الاستقبال.'
+              : 'Try another search term or contact our 24h reception.'
+          }
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setQuery('')}>
+                {locale === 'ar' ? 'مسح البحث' : 'Clear search'}
+              </Button>
+              <Button size="sm" onClick={() => navigate('/contact')}>
+                {t.nav.contact}
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <Accordion
+          items={filtered.map((item, idx) => ({
+            id: `faq-${idx}`,
+            question: item.q,
+            answer: item.a,
+          }))}
+        />
+      )}
     </div>
   );
 };
 
 export const ContactView: React.FC = () => {
-  const { locale, t } = useApp();
+  const { locale, t, navigate } = useApp();
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -503,6 +535,15 @@ export const ContactView: React.FC = () => {
             <p className="text-xs text-muted-foreground pt-2 border-t border-border">
               {t.contact.noEmailNote}
             </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+            <p className="text-xs font-medium text-brass">
+              {locale === 'ar' ? 'هل تبحث عن العنوان أو الأسئلة؟' : 'Looking for GPS or instant answers?'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => navigate('/help')}>
+              <HelpCircle className="w-3.5 h-3.5 text-brass" aria-hidden="true" />
+              <span>{locale === 'ar' ? 'افتح مركز المساعدة' : 'Visit Help Center'}</span>
+            </Button>
           </div>
         </div>
       </div>

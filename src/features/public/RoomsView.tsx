@@ -8,6 +8,7 @@ import {
 } from '../../content/canonical.ts';
 import { useApp } from '../../context/AppContext.tsx';
 import { ImageSlot } from '../../components/ImageSlot.tsx';
+import { Reveal, StaggerGroup, StaggerItem } from '../../components/MotionPrimitives.tsx';
 import { Button, Dialog, EmptyState, SegmentedTabs, Select } from '../../components/ui/index.ts';
 import { formatEgp } from '../../domain/booking.ts';
 
@@ -46,14 +47,16 @@ export const RoomsView: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <header className="space-y-3 border-b border-border pb-6">
-        <h1 className="font-display text-4xl sm:text-5xl text-foreground">{t.rooms.heading}</h1>
-        <p className="text-base text-muted-foreground max-w-2xl">{t.rooms.sub}</p>
-        <p className="text-xs text-muted-foreground">{t.rooms.roomAmenitiesNote}</p>
-      </header>
+      <Reveal>
+        <header className="space-y-3 border-b border-border pb-6">
+          <h1 className="font-display text-4xl sm:text-5xl text-foreground">{t.rooms.heading}</h1>
+          <p className="text-base text-muted-foreground max-w-2xl">{t.rooms.sub}</p>
+          <p className="text-xs text-muted-foreground">{t.rooms.roomAmenitiesNote}</p>
+        </header>
+      </Reveal>
 
       {/* Filter & Sort Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedTabs
             value={featureFilter}
@@ -68,7 +71,7 @@ export const RoomsView: React.FC = () => {
           <Select
             ariaLabel={t.rooms.guestsLabel}
             size="sm"
-            className="w-40"
+            className="w-36 sm:w-40"
             value={String(minGuests)}
             onValueChange={(v) => setMinGuests(Number(v))}
             options={[1, 2, 3, 4].map((n) => ({
@@ -81,7 +84,7 @@ export const RoomsView: React.FC = () => {
         <Select
           ariaLabel="Sort rooms by size"
           size="sm"
-          className="w-56"
+          className="w-full sm:w-56"
           value={sortOrder}
           onValueChange={(v) => setSortOrder(v as 'desc' | 'asc')}
           options={[
@@ -114,17 +117,17 @@ export const RoomsView: React.FC = () => {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <StaggerGroup className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((rt) => {
             const live = liveRates.find((r) => r.slug === rt.slug);
             const nightlyPiastres = live?.nightlyRatePiastres ?? null;
             const features = locale === 'ar' ? rt.featuresAr : rt.featuresEn;
 
             return (
-              <article
-                key={rt.slug}
-                className="rounded-xl border border-border bg-card overflow-hidden flex flex-col justify-between"
-              >
+              <StaggerItem key={rt.slug} className="h-full">
+                <article
+                  className="h-full rounded-xl border border-border bg-card overflow-hidden flex flex-col justify-between"
+                >
                 <div>
                   <ImageSlot
                     slot={{
@@ -156,7 +159,7 @@ export const RoomsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-5 pt-4 border-t border-border flex items-center justify-between gap-2">
+                <div className="p-5 pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-semibold text-foreground ltr-digits">
                       {nightlyPiastres ? (
@@ -172,7 +175,7 @@ export const RoomsView: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <Button variant="outline" size="sm" onClick={() => setSelectedRoom(rt)}>
                       {t.rooms.details}
                     </Button>
@@ -182,9 +185,10 @@ export const RoomsView: React.FC = () => {
                   </div>
                 </div>
               </article>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
       )}
 
       {/* Room Detail Dialog */}

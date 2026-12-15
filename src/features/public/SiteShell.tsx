@@ -1,17 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
   Globe,
+  HelpCircle,
+  LayoutDashboard,
   Menu,
   Monitor,
   Moon,
+  Palette,
   Phone,
   Smartphone,
   Sun,
-  LayoutDashboard,
 } from 'lucide-react';
 import { CANONICAL_PROPERTY } from '../../content/canonical.ts';
 import { useApp, type ThemePreference } from '../../context/AppContext.tsx';
 import { BrandLogo } from '../../components/BrandLogo.tsx';
+import { openCookieSettingsModal } from '../../components/CookieConsent.tsx';
 import { PWAInstallButton } from '../../components/PwaControls.tsx';
 import { Button, DropdownMenu, Separator, Sheet } from '../../components/ui/index.ts';
 
@@ -38,6 +41,7 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
   ];
 
   const secondaryLinks = [
+    { path: '/help', label: locale === 'ar' ? 'مركز المساعدة' : 'Help Center' },
     { path: '/facilities', label: t.nav.facilities },
     { path: '/gallery', label: locale === 'ar' ? 'معرض الصور' : 'Gallery' },
     { path: '/tours', label: t.nav.tours },
@@ -78,6 +82,39 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
     onSelect: () => setTheme(opt),
   }));
 
+  const portalItems = [
+    {
+      id: 'dashboard',
+      label: t.nav.staffConsole,
+      hint: locale === 'ar' ? 'إدارة' : 'PMS',
+      icon: <LayoutDashboard className="w-3.5 h-3.5 text-brass" aria-hidden="true" />,
+      active: route === '/dashboard' || route.startsWith('/dashboard/'),
+      onSelect: () => navigate('/dashboard'),
+    },
+    {
+      id: 'guest-app',
+      label: t.nav.guestApp,
+      hint: 'PWA',
+      icon: <Smartphone className="w-3.5 h-3.5 text-brass" aria-hidden="true" />,
+      active: route === '/app' || route.startsWith('/app/'),
+      onSelect: () => navigate('/app'),
+    },
+    {
+      id: 'help',
+      label: locale === 'ar' ? 'مركز المساعدة' : 'Help Center',
+      icon: <HelpCircle className="w-3.5 h-3.5 text-brass" aria-hidden="true" />,
+      active: route === '/help' || route.startsWith('/help/'),
+      onSelect: () => navigate('/help'),
+    },
+    {
+      id: 'design',
+      label: locale === 'ar' ? 'نظام التصميم' : 'Design System',
+      icon: <Palette className="w-3.5 h-3.5 text-brass" aria-hidden="true" />,
+      active: route === '/design',
+      onSelect: () => navigate('/design'),
+    },
+  ];
+
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       {/* Top Bar Contract: 3 zones (Brand — 5 nav links — Primary Action + DropdownMenu utilities) */}
@@ -99,7 +136,7 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
 
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-muted-foreground"
+            className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-medium text-muted-foreground"
           >
             {navItems.map((item) => {
               const active = route === item.path;
@@ -146,9 +183,19 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
                   </Button>
                 }
               />
+              <DropdownMenu
+                ariaLabel={locale === 'ar' ? 'بوابات الدخول' : 'Portals & Apps'}
+                items={portalItems}
+                trigger={
+                  <Button variant="outline" size="sm" type="button" className="min-h-[40px]">
+                    <LayoutDashboard className="w-3.5 h-3.5 text-brass shrink-0" aria-hidden="true" />
+                    <span>{locale === 'ar' ? 'البوابات' : 'Portals'}</span>
+                  </Button>
+                }
+              />
             </div>
 
-            <Button onClick={() => navigate('/book')} className="min-h-[40px]">
+            <Button onClick={() => navigate('/book')} className="min-h-[40px] px-3 sm:px-4 text-xs sm:text-sm">
               {t.nav.book}
             </Button>
 
@@ -157,7 +204,7 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
               size="icon"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
-              className="md:hidden"
+              className="lg:hidden min-h-[40px] min-w-[40px]"
             >
               <Menu className="w-5 h-5" aria-hidden="true" />
             </Button>
@@ -336,6 +383,15 @@ export const SiteShell: React.FC<{ children: React.ReactNode }> = ({ children })
               <p className="text-xs text-muted-foreground leading-relaxed">
                 {t.common.footerNote}
               </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={openCookieSettingsModal}
+                  className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4 transition-colors"
+                >
+                  {locale === 'ar' ? 'إعدادات ملفات الارتباط والخصوصية' : 'Cookie & privacy settings'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

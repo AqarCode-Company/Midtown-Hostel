@@ -53,20 +53,33 @@ export const MediaChecklistPanel: React.FC<{ locale: 'en' | 'ar' }> = ({ locale 
   );
 };
 
-export const ReportsPanel: React.FC<{ data: DashboardOverview }> = ({ data }) => {
+export const ReportsPanel: React.FC<{ data: DashboardOverview; locale?: 'en' | 'ar' }> = ({
+  data,
+  locale = 'en',
+}) => {
   const { toast } = useToast();
+  const isAr = locale === 'ar';
   const active = data.reservations.filter((r) => r.status !== 'CANCELLED');
   const totalRevenue = active.reduce((s, r) => s + r.totalMinor, 0);
   const directCount = active.filter((r) => r.source === 'DIRECT').length;
   const avgOccupancy =
     data.occupancy14.reduce((s, d) => s + d.pct, 0) / Math.max(1, data.occupancy14.length);
 
+  const paymentBreakdown = ['PAYMOB', 'CASH_ON_ARRIVAL', 'CARD_AT_PROPERTY'].map((method) => {
+    const matching = active.filter((r) => r.paymentMethod === method);
+    return {
+      method,
+      count: matching.length,
+      sumMinor: matching.reduce((s, r) => s + r.totalMinor, 0),
+    };
+  });
+
   const exportCsv = () => {
-    const header = 'Code,Status,Guest,CheckIn,CheckOut,Nights,Source,TotalEGP\n';
+    const header = 'Code,Status,Guest,CheckIn,CheckOut,Nights,Source,PaymentMethod,TotalEGP\n';
     const rows = data.reservations
       .map(
         (r) =>
-          `${r.code},${r.status},"${r.guestName} ${r.guestLastName}",${r.checkIn},${r.checkOut},${r.nights},${r.source},${Math.round(r.totalMinor / 100)}`,
+          `${r.code},${r.status},"${r.guestName} ${r.guestLastName}",${r.checkIn},${r.checkOut},${r.nights},${r.source},${r.paymentMethod},${Math.round(r.totalMinor / 100)}`,
       )
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
@@ -76,23 +89,48 @@ export const ReportsPanel: React.FC<{ data: DashboardOverview }> = ({ data }) =>
     a.download = `new-midtown-reservations-${data.today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('CSV export started');
+    toast.success(isAr ? 'بدأ تحميل ملف CSV' : 'CSV export started');
   };
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="14-Day Avg Occupancy" value={`${Math.round(avgOccupancy)}%`} />
-        <StatCard label="Confirmed Revenue (EGP)" value={formatEgp(totalRevenue)} />
         <StatCard
-          label="Direct Booking Share"
+          label={isAr ? 'متوسط الإشغال (١٤ يوم)' : '14-Day Avg Occupancy'}
+          value={`${Math.round(avgOccupancy)}%`}
+        />
+        <StatCard
+          label={isAr ? 'إجمالي الإيرادات (EGP)' : 'Confirmed Revenue (EGP)'}
+          value={formatEgp(totalRevenue)}
+        />
+        <StatCard
+          label={isAr ? 'نسبة الحجز المباشر' : 'Direct Booking Share'}
           value={`${active.length ? Math.round((directCount / active.length) * 100) : 0}%`}
         />
       </div>
 
+      <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+        <h3 className="text-sm font-semibold text-foreground">
+          {isAr ? 'تفصيل وسائل الدفع' : 'Payment Channel Mix'}
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {paymentBreakdown.map((item) => (
+            <div key={item.method} className="rounded-lg border border-border p-3 space-y-1">
+              <span className="text-xs text-muted-foreground block">{item.method}</span>
+              <span className="text-base font-semibold text-foreground ltr-digits block">
+                {formatEgp(item.sumMinor)}
+              </span>
+              <span className="text-[11px] text-brass ltr-digits">
+                {item.count} {isAr ? 'حجز' : 'booking(s)'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="flex justify-end">
         <Button variant="outline" size="sm" onClick={exportCsv}>
-          Download Reservations CSV
+          {isAr ? 'تحميل تقرير الحجوزات CSV' : 'Download Reservations CSV'}
         </Button>
       </div>
     </div>

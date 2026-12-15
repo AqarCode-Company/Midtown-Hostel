@@ -82,7 +82,7 @@ export function SegmentedTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={cn('inline-flex items-center gap-1 p-1 rounded-lg bg-secondary', className)}
+      className={cn('inline-flex flex-wrap sm:flex-nowrap max-w-full items-center gap-1 p-1 rounded-lg bg-secondary', className)}
     >
       {items.map((item) => {
         const active = value === item.value;
