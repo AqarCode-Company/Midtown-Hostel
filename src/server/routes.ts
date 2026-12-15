@@ -782,8 +782,14 @@ apiRouter.post('/payments/webhook/xpay', async (req, res) => {
   try {
     await ensureSeeded();
 
-    const secret = process.env['XPAY_WEBHOOK_SECRET']?.trim();
-    if (!secret) {
+    // XPay issues one signing secret per webhook endpoint. The primary variable is
+    // the endpoint in use; the ALT variable lets a second endpoint be rotated in
+    // without a window where every delivery fails. Both are checked, primary first.
+    const secrets = [process.env['XPAY_WEBHOOK_SECRET'], process.env['XPAY_WEBHOOK_SECRET_ALT']]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value));
+    const secret = secrets[0];
+    if (secrets.length === 0) {
       console.error(
         '[payments] Rejected an XPay webhook because XPAY_WEBHOOK_SECRET is not configured. ' +
           'Set it from the XPay dashboard (Developers -> Webhooks) before enabling online payments.',
@@ -805,7 +811,13 @@ apiRouter.post('/payments/webhook/xpay', async (req, res) => {
       return;
     }
 
-    const verification = verifyXpayWebhook(rawBody, req.header('xpay-signature'), secret);
+    const signatureHeader = req.header('xpay-signature');
+    let verification = verifyXpayWebhook(rawBody, signatureHeader, secret);
+    for (const candidate of secrets.slice(1)) {
+      if (verification.valid) break;
+      if (verification.reason === 'missing-header' || verification.reason === 'malformed-header') break;
+      verification = verifyXpayWebhook(rawBody, signatureHeader, candidate);
+    }
     if (!verification.valid) {
       console.warn(`[payments] XPay webhook rejected: ${verification.reason}.`);
       res.status(401).json({
