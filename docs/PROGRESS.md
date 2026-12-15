@@ -7,7 +7,11 @@ Running notes for whoever picks this up next. Facts only, newest first.
 ### Deployed to Vercel
 
 - Project `midtown-hostel` on Vercel (Hobby plan), production domain
-  <https://midtown-hostel-tau.vercel.app>. No paid features, no card.
+  <https://midtown-hostel-three.vercel.app>. No paid features, no card.
+  The project's auto domain changed from `midtown-hostel-tau` to `-three` and
+  its environment variables were wiped at one point on 2026-12-15; both were
+  restored. If sign-in starts failing with auth/unauthorized-domain, check the
+  Firebase authorized domains against the domain Vercel currently lists.
 - The API runs as one serverless function (`api/index.ts`) built from
   `src/server/app.ts`; Vercel's CDN serves the built client in `dist/`.
   `server.ts` still owns the long-lived process, so Render or a VPS works
