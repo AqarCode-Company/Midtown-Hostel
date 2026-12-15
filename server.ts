@@ -1,49 +1,20 @@
 import 'dotenv/config';
-import express, { type NextFunction, type Request, type Response } from 'express';
-import helmet from 'helmet';
+import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apiRouter } from './src/server/routes.ts';
+import { createApp } from './src/server/app.ts';
 import { missingDatabaseEnv } from './src/db/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+/**
+ * Long-lived server: the Express API plus the client bundle from one process.
+ * `src/server/app.ts` owns the API; this file owns the HTTP listener, the Vite
+ * dev middleware and the static serving of `dist/` in production.
+ */
 async function startServer() {
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1);
-
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      frameguard: false, // AI Studio preview runs inside an iframe
-    }),
-  );
-
-  app.use(express.json({ limit: '256kb' }));
-  app.use('/api/v1', apiRouter);
-
-  // Malformed JSON and other API errors must answer JSON, not Express' HTML page.
-  app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) {
-      next(err);
-      return;
-    }
-    const status = (err as { status?: number; statusCode?: number }).status
-      ?? (err as { statusCode?: number }).statusCode
-      ?? 500;
-    if (status === 400) {
-      res.status(400).json({
-        error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON.' },
-      });
-      return;
-    }
-    console.error('Unhandled API error:', err);
-    res.status(status).json({ error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error.' } });
-  });
-
+  const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {

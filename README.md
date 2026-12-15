@@ -89,20 +89,31 @@ Render runs the process as it is, with no code changes.
 | --- | --- |
 | Build command | `npm install && npm run build` |
 | Start command | `npm run start:prod` |
-| Health check path | `/api/health` |
+| Health check path | `/api/v1/health` |
 | Pre-deploy command | `npm run db:migrate` (runs the migrations before each deploy) |
 
 Set the runtime variables from the table above in the service environment, plus `NODE_ENV=production`, `SEED_DEMO_DATA=false`, and the Firebase Admin credential. Free instances spin down after 15 minutes without traffic and take about a minute to wake, which is a poor first impression for a booking site; a paid instance avoids that.
 
 ### Vercel
 
-Vercel does not run this app as it stands. `server.ts` builds an Express app and starts listening at import time, and in production it also serves `dist/` and the SPA fallback itself; a Vercel deployment needs the Express app exported from a serverless entry point (`api/index.ts`), the static build served by the CDN, and a `vercel.json` with the API rewrite and the SPA fallback. That is a small refactor of the entry point, not a rewrite, but it has to be done before a Vercel deploy will work.
+Vercel serves `dist/` from its CDN and runs the API as a serverless function. `src/server/app.ts` exports `createApp()`, `api/index.ts` hands that app to Vercel, and `vercel.json` rewrites `/api/(.*)` to the function and everything else to `index.html`. `server.ts` keeps its behaviour: it still owns the long-lived process for Render.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run build` (from `vercel.json`) |
+| Output directory | `dist` (from `vercel.json`) |
+| Install command | `npm install` |
+| Health check path | `/api/v1/health` |
+
+Set the same runtime variables in the project environment, plus `NODE_ENV=production` and `VITE_GOOGLE_MAPS_API_KEY` (build-time, so set it before the first build and redeploy after changing it).
+
+Two things behave differently on serverless: the rate limiters use express-rate-limit's in-memory store, so each function instance counts separately instead of one global counter, and the PostgreSQL pool is per instance (`max: 10`), so point `DATABASE_URL` at the Neon `-pooler` host. Neither breaks the app; both make abuse limits and connection counts approximate rather than exact.
 
 ### First deploy checklist
 
 1. Point `DATABASE_URL` at the production database and run the migrations once.
 2. Set every runtime variable; leave `SEED_DEMO_DATA` unset or `false` so demo guests never reach the live database.
-3. Confirm `/api/health` answers 200 and `/location` renders the map.
+3. Confirm `/api/v1/health` answers 200 and `/location` renders the map.
 4. Restrict the Google Maps browser key to the deployed origin before sharing the link.
 
 ## Documentation
